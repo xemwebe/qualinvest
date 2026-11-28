@@ -1,18 +1,8 @@
 use crate::accounts::{Account, AccountHandler};
 use async_trait::async_trait;
 use finql::datatypes::DataError;
-use finql::period_date::PeriodDate;
 use serde::{Deserialize, Serialize};
 use std::default::Default;
-
-/// User settings stored in database
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct UserSettings {
-    pub period_start: PeriodDate,
-    pub period_end: PeriodDate,
-    // User accounts selected to be used for portfolio analysis
-    pub account_ids: Vec<i32>,
-}
 
 /// User information as stored in database
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -62,6 +52,12 @@ pub trait UserHandler: AccountHandler {
     /// Remove right to access account given by account_id from user with id user_id
     async fn remove_account_right(&self, user_id: i32, account_id: i32) -> Result<(), DataError>;
 
+    /// Remove all access rights to a given account
+    async fn remove_all_account_rights(&self, account_id: i32) -> Result<(), DataError>;
+
+    /// Get list of users IDs with access rights to given account
+    async fn get_user_ids_for_account(&self, account_id: i32) -> Result<Vec<i32>, DataError>;
+
     /// Get list of account ids a user given by user_id has access to
     async fn get_user_accounts(&self, user_id: i32) -> Result<Vec<Account>, DataError>;
 
@@ -79,81 +75,4 @@ pub trait UserHandler: AccountHandler {
     /// Remove this transaction and all its dependencies, if it belongs to an account the user has
     /// access rights for.
     async fn remove_transaction(&self, trans_id: i32, user_id: i32) -> Result<(), DataError>;
-
-    /// Get user settings
-    async fn get_user_settings(&self, user_id: i32) -> UserSettings;
-
-    /// Set user settings
-    async fn set_user_settings(
-        &self,
-        user_id: i32,
-        settings: &UserSettings,
-    ) -> Result<(), DataError>;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    use time::macros::date;
-
-    #[test]
-    fn test_user_settings_serialize_to_value() {
-        let settings = UserSettings {
-            period_start: PeriodDate::FixedDate(date!(2025 - 02 - 04)),
-            period_end: PeriodDate::Today,
-            account_ids: vec![1],
-        };
-        let serialized_settings = serde_json::to_value(&settings).unwrap();
-        assert_eq!(
-            serialized_settings,
-            json!(
-                {"period_start":{"FixedDate":[2025,35]},"period_end":"Today","account_ids":[1]}
-            )
-        )
-    }
-
-    #[test]
-    fn test_user_settings_serialize() {
-        let settings = UserSettings {
-            period_start: PeriodDate::FixedDate(date!(2025 - 02 - 04)),
-            period_end: PeriodDate::Today,
-            account_ids: vec![1],
-        };
-        let serialized_settings = serde_json::to_string(&settings).unwrap();
-        assert_eq!(
-            serialized_settings,
-            r#"{"period_start":{"FixedDate":[2025,35]},"period_end":"Today","account_ids":[1]}"#
-        );
-    }
-
-    #[test]
-    fn test_user_settings_deserialize() {
-        let settings = r#"{"period_end": "Today", "account_ids": [1], "period_start": {"FixedDate": [2025,35]}}"#;
-        let deserialized_settings: UserSettings = serde_json::from_str(&settings).unwrap();
-        assert_eq!(
-            format!("{:?}", deserialized_settings.period_end),
-            format!("{:?}", PeriodDate::Today)
-        );
-        assert_eq!(deserialized_settings.account_ids, vec![1]);
-        assert_eq!(
-            format!("{:?}", deserialized_settings.period_start),
-            format!("{:?}", PeriodDate::FixedDate(date!(2025 - 02 - 04)))
-        );
-    }
-
-    #[test]
-    fn test_user_settings_deserialize_value() {
-        let settings = json!({"period_end": "Today", "account_ids": [1], "period_start": {"FixedDate": [2025,35]}});
-        let deserialized_settings: UserSettings = serde_json::from_value(settings).unwrap();
-        assert_eq!(
-            format!("{:?}", deserialized_settings.period_end),
-            format!("{:?}", PeriodDate::Today)
-        );
-        assert_eq!(deserialized_settings.account_ids, vec![1]);
-        assert_eq!(
-            format!("{:?}", deserialized_settings.period_start),
-            format!("{:?}", PeriodDate::FixedDate(date!(2025 - 02 - 04)))
-        );
-    }
 }

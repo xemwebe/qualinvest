@@ -305,7 +305,10 @@ pub async fn update_transaction(
         .await
         .map_err(|e| ServerFnError::new(format!("Failed to get transaction account: {}", e)))?;
     if transaction_account_id != transaction.account_id {
-        return Err(ServerFnError::new(format!("Account ID missmatch. Existing account ID {transaction_account_id} differs from new account ID {}", transaction.account_id)));
+        return Err(ServerFnError::new(format!(
+            "Account ID missmatch. Existing account ID {transaction_account_id} differs from new account ID {}",
+            transaction.account_id
+        )));
     }
     debug!(
         "Verified transaction account ID: {}",
@@ -399,27 +402,28 @@ pub async fn delete_transaction(transaction_id: i32, user_id: i32) -> Result<(),
     let db = crate::db::get_db()?;
 
     // Verify the transaction belongs to one of the user's accounts
-    let transaction_account_id = db
-        .get_transactions_account_id(transaction_id)
-        .await
-        .map_err(|e| ServerFnError::new(format!("Failed to get transaction account: {}", e)))?;
+    if !user.is_admin {
+        let transaction_account_id = db
+            .get_transactions_account_id(transaction_id)
+            .await
+            .map_err(|e| ServerFnError::new(format!("Failed to get transaction account: {}", e)))?;
 
-    let user_accounts = db
-        .get_user_accounts(user_id)
-        .await
-        .map_err(|e| ServerFnError::new(format!("Failed to get user accounts: {}", e)))?;
-    let user_account_ids: Vec<i32> = user_accounts.iter().filter_map(|a| a.id).collect();
-    if !user_account_ids.contains(&transaction_account_id) {
-        error!(
-            "Forbidden: Cannot access account {}",
-            transaction_account_id
-        );
-        return Err(ServerFnError::new(format!(
-            "Forbidden: Cannot access account {}",
-            transaction_account_id
-        )));
+        let user_accounts = db
+            .get_user_accounts(user_id)
+            .await
+            .map_err(|e| ServerFnError::new(format!("Failed to get user accounts: {}", e)))?;
+        let user_account_ids: Vec<i32> = user_accounts.iter().filter_map(|a| a.id).collect();
+        if !user_account_ids.contains(&transaction_account_id) {
+            error!(
+                "Forbidden: Cannot access account {}",
+                transaction_account_id
+            );
+            return Err(ServerFnError::new(format!(
+                "Forbidden: Cannot access account {}",
+                transaction_account_id
+            )));
+        }
     }
-
     // Delete transaction
     db.remove_transaction_from_accounts(transaction_id)
         .await

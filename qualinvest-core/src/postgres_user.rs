@@ -3,7 +3,7 @@ use finql::datatypes::DataError;
 use finql::postgres::PostgresDB;
 
 use crate::accounts::Account;
-use crate::user::{User, UserHandler, UserSettings};
+use crate::user::{User, UserHandler};
 
 #[async_trait]
 impl UserHandler for PostgresDB {
@@ -276,6 +276,29 @@ impl UserHandler for PostgresDB {
         Ok(())
     }
 
+    /// Remove all access rights to a given account
+    async fn remove_all_account_rights(&self, account_id: i32) -> Result<(), DataError> {
+        sqlx::query!("DELETE FROM account_rights WHERE account_id=$1", account_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Get list of users IDs with access rights to given account
+    async fn get_user_ids_for_account(&self, account_id: i32) -> Result<Vec<i32>, DataError> {
+        let rows = sqlx::query!(
+            "SELECT user_id FROM account_rights WHERE account_id=$1",
+            account_id,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut user_ids = Vec::new();
+        for row in rows {
+            user_ids.push(row.user_id);
+        }
+        Ok(user_ids)
+    }
+
     /// Get list of account ids a user as access to
     async fn get_user_accounts(&self, user_id: i32) -> Result<Vec<Account>, DataError> {
         let rows = sqlx::query!("SELECT a.id, a.broker, a.account_name FROM accounts a, account_rights r WHERE r.account_id = a.id AND r.user_id=$1",
@@ -377,45 +400,6 @@ impl UserHandler for PostgresDB {
                 .execute(&self.pool)
                 .await?;
         }
-        Ok(())
-    }
-
-    /// Get user settings
-    async fn get_user_settings(&self, user_id: i32) -> UserSettings {
-        let row = sqlx::query!(
-            "SELECT settings FROM user_settings WHERE user_id=$1",
-            user_id
-        )
-        .fetch_one(&self.pool)
-        .await;
-        if let Ok(row) = row
-            && let Some(settings_value) = row.settings
-        {
-            let settings: UserSettings =
-                serde_json::value::from_value(settings_value).unwrap_or_default();
-            return settings;
-        }
-        Default::default()
-    }
-
-    /// Set user settings
-    async fn set_user_settings(
-        &self,
-        user_id: i32,
-        settings: &UserSettings,
-    ) -> Result<(), DataError> {
-        let settings_json = serde_json::to_value(settings)?;
-        sqlx::query!(
-            r"INSERT INTO user_settings (user_id, settings)
-        VALUES($1,$2)
-        ON CONFLICT (user_id)
-        DO
-        UPDATE SET settings = $2",
-            user_id,
-            settings_json
-        )
-        .execute(&self.pool)
-        .await?;
         Ok(())
     }
 }

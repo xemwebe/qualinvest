@@ -1,5 +1,5 @@
 use crate::account::{
-    delete_account, get_user_accounts, insert_account, update_account, AccountView,
+    AccountView, delete_account, get_user_accounts, insert_account, update_account,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -9,6 +9,8 @@ pub fn AccountsTable() -> impl IntoView {
     let (editing_id, set_editing_id) = signal::<Option<i32>>(None);
     let (next_id, set_next_id) = signal(-1);
     let (reload_trigger, set_reload_trigger) = signal(0);
+    // Errors of insert, update and delete calls; errors of loading are derived from the resource
+    let (error_message, set_error_message) = signal::<Option<String>>(None);
 
     let accounts_resource = Resource::new(
         move || reload_trigger.get(),
@@ -21,6 +23,13 @@ pub fn AccountsTable() -> impl IntoView {
             .and_then(|result| result.ok())
             .map(|(admin, _)| admin)
             .unwrap_or(false)
+    };
+
+    let load_error = move || {
+        accounts_resource
+            .get()
+            .and_then(|result| result.err())
+            .map(|e| format!("Failed to load accounts: {}", e))
     };
 
     let table_data = move || {
@@ -57,6 +66,16 @@ pub fn AccountsTable() -> impl IntoView {
         <div class="top-button">
             <img class="icon" width=25 src="plus.svg" on:click=add_new_row />
         </div>
+        {move || {
+            load_error().map(|msg| view! {
+                <p class="error">{msg}</p>
+            })
+        }}
+        {move || {
+            error_message.get().map(|msg| view! {
+                <p class="error">{msg}</p>
+            })
+        }}
         <Suspense fallback=|| view! { <p>"Loading accounts..."</p> }>
             <table class="table">
                 <thead>
@@ -82,6 +101,7 @@ pub fn AccountsTable() -> impl IntoView {
                                     set_editing_id=set_editing_id
                                     set_reload_trigger=set_reload_trigger
                                     set_pending_new_rows=set_pending_new_rows
+                                    set_error_message=set_error_message
                                 />
                             }
                         }
@@ -100,6 +120,7 @@ fn EditableAccountRow(
     set_editing_id: WriteSignal<Option<i32>>,
     set_reload_trigger: WriteSignal<i32>,
     set_pending_new_rows: WriteSignal<Vec<AccountView>>,
+    set_error_message: WriteSignal<Option<String>>,
 ) -> impl IntoView {
     let row_id = row.id;
     let (edit_broker, set_edit_broker) = signal(row.broker.clone());
@@ -138,9 +159,13 @@ fn EditableAccountRow(
                                             match delete_account(row_id).await {
                                                 Ok(_) => {
                                                     log::info!("Account deleted successfully");
+                                                    set_error_message.set(None);
                                                     set_reload_trigger.update(|v| *v += 1);
                                                 }
-                                                Err(e) => log::error!("Failed to delete account: {}", e),
+                                                Err(e) => {
+                                                    log::error!("Failed to delete account: {}", e);
+                                                    set_error_message.set(Some(format!("Failed to delete account: {}", e)));
+                                                }
                                             }
                                         });
                                     } else {
@@ -207,9 +232,13 @@ fn EditableAccountRow(
                                     match update_account(account_to_update).await {
                                         Ok(_) => {
                                             log::info!("Account updated successfully");
+                                            set_error_message.set(None);
                                             set_reload_trigger.update(|v| *v += 1);
                                         }
-                                        Err(e) => log::error!("Failed to update account: {}", e),
+                                        Err(e) => {
+                                            log::error!("Failed to update account: {}", e);
+                                            set_error_message.set(Some(format!("Failed to update account: {}", e)));
+                                        }
                                     }
                                 });
                             } else {
@@ -218,12 +247,16 @@ fn EditableAccountRow(
                                     match insert_account(account_to_insert).await {
                                         Ok(new_id) => {
                                             log::info!("Account inserted successfully with id {}", new_id);
+                                            set_error_message.set(None);
                                             set_pending_new_rows.update(|rows| {
                                                 rows.retain(|r| r.id != row_id);
                                             });
                                             set_reload_trigger.update(|v| *v += 1);
                                         }
-                                        Err(e) => log::error!("Failed to insert account: {}", e),
+                                        Err(e) => {
+                                            log::error!("Failed to insert account: {}", e);
+                                            set_error_message.set(Some(format!("Failed to insert account: {}", e)));
+                                        }
                                     }
                                 });
                             }

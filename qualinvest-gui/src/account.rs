@@ -318,7 +318,38 @@ pub async fn delete_account(account_id: i32) -> Result<(), ServerFnError> {
         }
     }
 
-    db.delete_account(account_id)
+    // Check if transactions are linked to this account
+    let transactions = db
+        .get_all_transactions_with_account(account_id)
         .await
-        .map_err(|e| ServerFnError::new(format!("Failed to delete account: {}", e)))
+        .map_err(|_| {
+            ServerFnError::new("Failed to check if transactions belong to this account".to_string())
+        })?;
+    if !transactions.is_empty() {
+        return Err(ServerFnError::new(
+            "Please delete first all transactions linked to this account!",
+        ));
+    }
+
+    // First, delete account access rights
+    if user.is_admin {
+        db.remove_all_account_rights(account_id)
+            .await
+            .map_err(|e| ServerFnError::new(format!("Failed to delete account rights: {}", e)))?;
+    } else {
+        db.remove_account_right(user.id, account_id)
+            .await
+            .map_err(|e| ServerFnError::new(format!("Failed to delete account right: {}", e)))?;
+    }
+
+    let remaining_users_with_access =
+        db.get_user_ids_for_account(account_id).await.map_err(|e| {
+            ServerFnError::new(format!("Failed to Verify removal of access rights: {}", e))
+        })?;
+    if remaining_users_with_access.is_empty() {
+        db.delete_account(account_id)
+            .await
+            .map_err(|e| ServerFnError::new(format!("Failed to delete account: {}", e)))?;
+    }
+    Ok(())
 }

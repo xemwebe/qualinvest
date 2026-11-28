@@ -1,4 +1,4 @@
-use crate::settings::{delete_user, get_all_users, insert_user, update_user, UserView};
+use crate::settings::{UserView, delete_user, get_all_users, insert_user, update_user};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -7,11 +7,20 @@ pub fn UsersTable() -> impl IntoView {
     let (editing_id, set_editing_id) = signal::<Option<i32>>(None);
     let (next_id, set_next_id) = signal(-1);
     let (reload_trigger, set_reload_trigger) = signal(0);
+    // Errors of insert, update and delete calls; errors of loading are derived from the resource
+    let (error_message, set_error_message) = signal::<Option<String>>(None);
 
     let users_resource = Resource::new(
         move || reload_trigger.get(),
         move |_| async move { get_all_users().await },
     );
+
+    let load_error = move || {
+        users_resource
+            .get()
+            .and_then(|result| result.err())
+            .map(|e| format!("Failed to load users: {}", e))
+    };
 
     let table_data = move || {
         users_resource
@@ -47,6 +56,16 @@ pub fn UsersTable() -> impl IntoView {
         <div class="top-button">
             <img class="icon" width=25 src="plus.svg" on:click=add_new_row />
         </div>
+        {move || {
+            load_error().map(|msg| view! {
+                <p class="error">{msg}</p>
+            })
+        }}
+        {move || {
+            error_message.get().map(|msg| view! {
+                <p class="error">{msg}</p>
+            })
+        }}
         <Suspense fallback=|| view! { <p>"Loading users..."</p> }>
             <table class="table">
                 <thead>
@@ -70,6 +89,7 @@ pub fn UsersTable() -> impl IntoView {
                                     set_editing_id=set_editing_id
                                     set_reload_trigger=set_reload_trigger
                                     set_pending_new_rows=set_pending_new_rows
+                                    set_error_message=set_error_message
                                 />
                             }
                         }
@@ -87,6 +107,7 @@ fn EditableUserRow(
     set_editing_id: WriteSignal<Option<i32>>,
     set_reload_trigger: WriteSignal<i32>,
     set_pending_new_rows: WriteSignal<Vec<UserView>>,
+    set_error_message: WriteSignal<Option<String>>,
 ) -> impl IntoView {
     let row_id = row.id;
     let (edit_name, set_edit_name) = signal(row.name.clone());
@@ -125,9 +146,13 @@ fn EditableUserRow(
                                             match delete_user(row_id).await {
                                                 Ok(_) => {
                                                     log::info!("User deleted successfully");
+                                                    set_error_message.set(None);
                                                     set_reload_trigger.update(|v| *v += 1);
                                                 }
-                                                Err(e) => log::error!("Failed to delete user: {}", e),
+                                                Err(e) => {
+                                                    log::error!("Failed to delete user: {}", e);
+                                                    set_error_message.set(Some(format!("Failed to delete user: {}", e)));
+                                                }
                                             }
                                         });
                                     } else {
@@ -199,9 +224,13 @@ fn EditableUserRow(
                                     match update_user(user_to_update).await {
                                         Ok(_) => {
                                             log::info!("User updated successfully");
+                                            set_error_message.set(None);
                                             set_reload_trigger.update(|v| *v += 1);
                                         }
-                                        Err(e) => log::error!("Failed to update user: {}", e),
+                                        Err(e) => {
+                                            log::error!("Failed to update user: {}", e);
+                                            set_error_message.set(Some(format!("Failed to update user: {}", e)));
+                                        }
                                     }
                                 });
                             } else {
@@ -210,12 +239,16 @@ fn EditableUserRow(
                                     match insert_user(user_to_insert).await {
                                         Ok(new_id) => {
                                             log::info!("User inserted successfully with id {}", new_id);
+                                            set_error_message.set(None);
                                             set_pending_new_rows.update(|rows| {
                                                 rows.retain(|r| r.id != row_id);
                                             });
                                             set_reload_trigger.update(|v| *v += 1);
                                         }
-                                        Err(e) => log::error!("Failed to insert user: {}", e),
+                                        Err(e) => {
+                                            log::error!("Failed to insert user: {}", e);
+                                            set_error_message.set(Some(format!("Failed to insert user: {}", e)));
+                                        }
                                     }
                                 });
                             }

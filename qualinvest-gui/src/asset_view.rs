@@ -1,4 +1,4 @@
-use crate::assets::{delete_asset, insert_asset, update_asset, AssetView};
+use crate::assets::{AssetView, delete_asset, insert_asset, update_asset};
 use crate::auth::User;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -14,6 +14,7 @@ pub fn AssetsTable(
     let (table_data, set_table_data) = signal(assets);
     let (editing_id, set_editing_id) = signal::<Option<i32>>(None);
     let (next_id, set_next_id) = signal(-1);
+    let (error_message, set_error_message) = signal::<Option<String>>(None);
 
     let add_new_row = move |_| {
         let new_id = next_id.get();
@@ -54,6 +55,12 @@ pub fn AssetsTable(
                 }}
             </Suspense>
 
+            {move || {
+                error_message.get().map(|msg| view! {
+                    <p class="error">{msg}</p>
+                })
+            }}
+
             <table class="table">
                 <thead>
                     <tr>
@@ -91,6 +98,7 @@ pub fn AssetsTable(
                                     editing_id=editing_id
                                     set_editing_id=set_editing_id
                                     set_table_data=set_table_data
+                                    set_error_message=set_error_message
                                     selected_asset_info=selected_asset_info
                                     set_selected_asset_info=set_selected_asset_info
                                     set_selected_ticker_info=set_selected_ticker_info
@@ -111,6 +119,7 @@ fn EditableAssetRow(
     editing_id: ReadSignal<Option<i32>>,
     set_editing_id: WriteSignal<Option<i32>>,
     set_table_data: WriteSignal<Vec<AssetView>>,
+    set_error_message: WriteSignal<Option<String>>,
     selected_asset_info: ReadSignal<Option<(i32, String)>>,
     set_selected_asset_info: WriteSignal<Option<(i32, String)>>,
     set_selected_ticker_info: WriteSignal<Option<(i32, String)>>,
@@ -212,13 +221,17 @@ fn EditableAssetRow(
                                                                     match delete_asset(asset_id).await {
                                                                         Ok(_) => {
                                                                             log::info!("Asset deleted successfully");
+                                                                            set_error_message.set(None);
                                                                             set_table_data.update(|data| {
                                                                                 data.retain(|r| r.id != asset_id);
                                                                             });
                                                                             set_selected_asset_info.set(None);
                                                                             set_selected_ticker_info.set(None);
                                                                         }
-                                                                        Err(e) => log::error!("Failed to delete asset: {}", e),
+                                                                        Err(e) => {
+                                                                            log::error!("Failed to delete asset: {}", e);
+                                                                            set_error_message.set(Some(format!("Failed to delete asset: {}", e)));
+                                                                        }
                                                                     }
                                                                 });
                                                             } else {
@@ -309,13 +322,17 @@ fn EditableAssetRow(
                                     match update_asset(asset_to_update).await {
                                         Ok(_) => {
                                             log::info!("Asset updated successfully");
+                                            set_error_message.set(None);
                                             set_table_data.update(|data| {
                                                 if let Some(existing_row) = data.iter_mut().find(|r| r.id == row_id) {
                                                     *existing_row = updated_row;
                                                 }
                                             });
                                         }
-                                        Err(e) => log::error!("Failed to update asset: {}", e),
+                                        Err(e) => {
+                                            log::error!("Failed to update asset: {}", e);
+                                            set_error_message.set(Some(format!("Failed to update asset: {}", e)));
+                                        }
                                     }
                                 });
                             } else {
@@ -324,6 +341,7 @@ fn EditableAssetRow(
                                     match insert_asset(asset_to_insert).await {
                                         Ok(new_id) => {
                                             log::info!("Asset inserted successfully with id {}", new_id);
+                                            set_error_message.set(None);
                                             set_table_data.update(|data| {
                                                 if let Some(existing_row) = data.iter_mut().find(|r| r.id == row_id) {
                                                     existing_row.id = new_id;
@@ -334,7 +352,10 @@ fn EditableAssetRow(
                                                 }
                                             });
                                         }
-                                        Err(e) => log::error!("Failed to insert asset: {}", e),
+                                        Err(e) => {
+                                            log::error!("Failed to insert asset: {}", e);
+                                            set_error_message.set(Some(format!("Failed to insert asset: {}", e)));
+                                        }
                                     }
                                 });
                             }
