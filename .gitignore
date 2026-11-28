@@ -22,6 +22,7 @@ qualinvest.tar.gz
 /pdfs
 **/*.pdf
 total_performance.json
+out
 
 # wasm
 package-lock.json
