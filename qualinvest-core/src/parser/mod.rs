@@ -14,7 +14,7 @@ use sanitize_filename::sanitize;
 
 use finql::{
     Market,
-    datatypes::{Asset, CurrencyError, DataError, Transaction},
+    datatypes::{CurrencyError, DataError, Transaction},
 };
 
 type Result<T> = std::result::Result<T, ParseError>;
@@ -110,7 +110,9 @@ pub async fn parse(
 ) -> Result<ParsedInfo> {
     info!("parsing file {:?}", file.to_str());
     let doc = PdfDocument::open(file)?;
-    let options = pdf_oxide::converters::ConversionOptions::default();
+    let mut options = pdf_oxide::converters::ConversionOptions::default();
+    options.preserve_layout = true;
+    options.reading_order_mode = pdf_oxide::converters::ReadingOrderMode::ColumnAware;
     let text = doc.to_plain_text_all(&options)?;
     if to_text {
         let base_file_name = file.file_stem().ok_or(ParseError::InvalidFileName)?;

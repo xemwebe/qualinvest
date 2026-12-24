@@ -7,7 +7,7 @@ use crate::parser::{
 use async_trait::async_trait;
 use finql::{
     Market,
-    datatypes::{Asset, CashAmount, CashFlow, Currency, Transaction, TransactionType},
+    datatypes::{CashAmount, CashFlow, Currency, Transaction, TransactionType},
 };
 use lazy_static::lazy_static;
 use log::debug;
@@ -23,6 +23,7 @@ enum TransferType {
     Lastschrift,
     Gutschrift,
     Entgelt,
+    BankTransfer,
 }
 
 impl TransferType {
@@ -31,6 +32,7 @@ impl TransferType {
             "Dauerauftrag/Terminueberw." => TransferType::DauerAuftrag,
             "Lastschrift" => TransferType::Lastschrift,
             "Gutschrift" => TransferType::Gutschrift,
+            "Ueberweisung" | "Echtzeitüberweisung" | "Gehalt/Rente" => TransferType::BankTransfer,
             "Entgelt" => TransferType::Entgelt,
             _ => {
                 return Err(ParseError::UnknownCashFlowType(s.to_string()));
@@ -112,7 +114,7 @@ pub async fn parse_document(text: &str, market: &Market) -> Result<ParsedInfo> {
     lazy_static! {
         static ref ALTER_SALDO: Regex = Regex::new(r"Alter Saldo ([-0-9.,]*) Euro").unwrap();
         static ref NEUER_SALDO: Regex = Regex::new(r"Neuer Saldo ([-0-9.,]*) Euro").unwrap();
-        static ref CASHFLOW: Regex = Regex::new(r"(?m)(?<date>[0-9.]{10}) (?<type>Lastschrift|Gutschrift|Entgelt|Dauerauftrag/Terminueberw.) (?<counterparty>.*) (?<value>-?[0-9.]+,[0-9]{2})\s*([0-9.]{10}) (?<note>.*)$").unwrap();
+        static ref CASHFLOW: Regex = Regex::new(r"(?m)(?<date>[0-9.]{10}) (?<type>Lastschrift|Gutschrift|Entgelt|Dauerauftrag/Terminueberw\.|Ueberweisung|Echtzeitüberweisung|Gehalt/Rente) (?<counterparty>.*) (?<value>-?[0-9.]+,[0-9]{2})[0-9]?\s*([0-9.]{10}) ?(?<note>.*)$").unwrap();
     }
 
     debug!("Reading ING Diba Girokonto Kontoauszug");

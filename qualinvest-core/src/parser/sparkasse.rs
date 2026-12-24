@@ -10,7 +10,7 @@ use super::{Bank, ParseError, ParsedDocument, ParsedInfo};
 use async_trait::async_trait;
 use finql::{
     Market,
-    datatypes::{Asset, CashAmount, CashFlow, Currency, Transaction, TransactionType},
+    datatypes::{CashAmount, CashFlow, Currency, Transaction, TransactionType},
 };
 use lazy_static::lazy_static;
 use log::debug;
@@ -23,6 +23,9 @@ enum TransferType {
     DauerAuftrag,
     DebitCardPayment,
     Lastschrift,
+    BankTransfer,
+    BarAuszahlung,
+    Gebühr,
 }
 
 impl TransferType {
@@ -31,6 +34,14 @@ impl TransferType {
             "Dauerauftrag" => TransferType::DauerAuftrag,
             "Debitkartenzahlung" => TransferType::DebitCardPayment,
             "Lastschrift" => TransferType::Lastschrift,
+            "Überweisung Online"
+            | "Gutschrift Überw."
+            | "Echtzeitüberweisung"
+            | "Gutschr. Überw. NE" => TransferType::BankTransfer,
+            "Barausz.Debit.GA SPK" | "Bargeldausz.Debit.GA" | "Barausz.Debit.GA.Ausl" => {
+                TransferType::BarAuszahlung
+            }
+            "Entgeltabrechnung" => TransferType::Gebühr,
             _ => {
                 return Err(ParseError::UnknownCashFlowType(s.to_string()));
             }
@@ -107,7 +118,7 @@ pub async fn parse_document(text: &str, market: &Market) -> Result<ParsedInfo> {
         static ref KONTOSTAND_BEGIN: Regex =
             Regex::new(r"Kontostand am ([0-9.]{10}), Auszug Nr. [0-9][0-9]? (-?[0-9,.]*)").unwrap();
         static ref CASHFLOW: Regex = Regex::new(
-            r"([0-9.]{10}) (Dauerauftrag|Lastschrift|Debitkartenzahlung) (.*)\s+(-?[0-9.]+,[0-9]{2}*)"
+            r"([0-9.]{10}) (Dauerauftrag|Lastschrift|Debitkartenzahlung|Überweisung Online|Barausz\.Debit\.GA SPK|Bargeldausz\.Debit\.GA|Gutschrift Überw\.|Echtzeitüberweisung|Entgeltabrechnung|Gutschr. Überw. NE|Barausz.Debit.GA.Ausl)\s*(.*)\s+(-?[0-9.]+,[0-9]{2})"
         )
         .unwrap();
         static ref KONTOSTAND_END: Regex =
@@ -139,7 +150,7 @@ pub async fn parse_document(text: &str, market: &Market) -> Result<ParsedInfo> {
             date: german_string_to_date(&caps[1])?,
             amount: german_string_to_float(&caps[4])?,
             transfer_type: TransferType::from_str(&caps[2])?,
-            note: caps[3].to_string(),
+            note: caps[3].trim().to_string(),
         };
         debug!("Parsed cash flow {transfer:?}");
         cash_transfers.push(transfer);

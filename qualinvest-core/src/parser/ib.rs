@@ -1,27 +1,19 @@
 use ib::read::KontoauszugData;
-use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
-use std::{io, num, string};
 
-use thiserror::Error;
-
-use log::{debug, info};
-use sanitize_filename::sanitize;
+use log::debug;
 
 use crate::parser::{ParseError, ParsedDocument, read_account_info::Bank, store_parsed_pdf};
 use async_trait::async_trait;
 use finql::{
     Market,
-    datatypes::{
-        Asset, CashAmount, CashFlow, CurrencyError, DataError, Stock, Transaction, TransactionType,
-    },
+    datatypes::{Asset, CashAmount, CashFlow, Stock, Transaction, TransactionType},
 };
 
 type Result<T> = std::result::Result<T, ParseError>;
 
 use crate::PdfParseParams;
-use crate::parser::{Account, AccountHandler};
+use crate::parser::AccountHandler;
 
 #[async_trait]
 impl ParsedDocument for KontoauszugData {
