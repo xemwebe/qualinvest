@@ -66,6 +66,7 @@ pub fn App() -> impl IntoView {
                     <Route path=StaticSegment("assets") view=|| { view!{ <ProtectedRoute><Assets/></ProtectedRoute> } }/>
                     <Route path=StaticSegment("settings") view=|| { view!{ <AdminRoute><Settings/></AdminRoute> } }/>
                     <Route path=StaticSegment("accounts") view=|| { view!{ <ProtectedRoute><Accounts/></ProtectedRoute> } }/>
+                    <Route path=StaticSegment("filters") view=|| { view!{ <ProtectedRoute><Filters/></ProtectedRoute> } }/>
                 </Routes>
             </main>
         </Router>
@@ -486,6 +487,17 @@ fn Accounts() -> impl IntoView {
 }
 
 #[component]
+fn Filters() -> impl IntoView {
+    use crate::filter_view::FiltersPage;
+    view! {
+        <div class="center">
+            <h1>Filters</h1>
+            <FiltersPage />
+        </div>
+    }
+}
+
+#[component]
 fn Nav() -> impl IntoView {
     let nav_menu = RwSignal::new(false);
     let user = expect_context::<Resource<Option<User>>>();
@@ -501,6 +513,7 @@ fn Nav() -> impl IntoView {
                     <li class={move || if nav_menu.get() { "show" } else { "" } }><A href="/simulation">Simulation</A></li>
                     <li class={move || if nav_menu.get() { "show" } else { "" } }><A href="/assets">Assets</A></li>
                     <li class={move || if nav_menu.get() { "show" } else { "" } }><A href="/accounts">Accounts</A></li>
+                                        <li class={move || if nav_menu.get() { "show" } else { "" } }><A href="/filters">Filters</A></li>
                     <Suspense fallback=|| view! { <li></li> }>
                         {move || {
                             user.get().map(|user_data| {

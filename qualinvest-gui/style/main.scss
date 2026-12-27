@@ -614,6 +614,43 @@
         font-size: 0.85rem;
     }
 
+    /* ── Tabs (one per selected account on the filters page) ── */
+    .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 1rem;
+        border-bottom: 2px solid var(--brand-color);
+    }
+
+    .tab {
+        background: none;
+        border: none;
+        border-radius: 8px 8px 0 0;
+        padding: 8px 16px;
+        font-size: 0.9rem;
+        color: var(--brand-color);
+        cursor: pointer;
+    }
+
+    .tab:hover {
+        background: var(--table-hover-color);
+    }
+
+    .tab.active {
+        background: var(--brand-color);
+        color: white;
+    }
+
+    .tab-panel.hidden {
+        display: none;
+    }
+
+    .filters-page .account-selector select[multiple] {
+        min-width: 20rem;
+        min-height: 6rem;
+    }
+
     .cell.disabled {
         color: var(--disabled-text-color, #999);
         background-color: var(--disabled-background-color, #f5f5f5);

@@ -7,6 +7,8 @@ pub mod auth;
 pub mod db;
 pub mod error;
 pub mod error_template;
+pub mod filter_view;
+pub mod filters;
 pub mod global_settings;
 pub mod position;
 pub mod position_view;
