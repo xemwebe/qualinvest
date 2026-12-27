@@ -1,11 +1,20 @@
-use crate::account::{get_accounts, AccountOption};
+use crate::account::{AccountOption, get_accounts};
 use crate::transactions::{
-    delete_transaction, get_transactions, insert_transaction, update_transaction,
-    upload_transaction_files, TransactionDisplay, TransactionFilter, TransactionView,
+    TransactionDisplay, TransactionFilter, TransactionView, delete_transaction, get_transactions,
+    insert_transaction, update_transaction, upload_transaction_files,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos::wasm_bindgen::JsCast;
+
+/// Number of rows per page until the window has been measured (and on the server)
+const DEFAULT_PAGE_SIZE: usize = 15;
+/// A page never gets smaller than this, even in a very small window
+const MIN_PAGE_SIZE: usize = 5;
+/// Height of a single-line table row in px, used until a real row has been measured
+const DEFAULT_ROW_HEIGHT: f64 = 41.0;
+/// Space below the pager (padding of <main>) and some slack in px
+const BOTTOM_RESERVE: f64 = 56.0;
 
 #[component]
 pub fn TransactionsTable(
@@ -19,6 +28,10 @@ pub fn TransactionsTable(
     let (upload_status, set_upload_status) = signal::<Option<String>>(None);
     let (error_message, set_error_message) = signal::<Option<String>>(None);
     let file_input_ref = NodeRef::<leptos::html::Input>::new();
+    let tbody_ref = NodeRef::<leptos::html::Tbody>::new();
+    let pager_ref = NodeRef::<leptos::html::Div>::new();
+    let (page, set_page) = signal(0usize);
+    let (page_size, set_page_size) = signal(DEFAULT_PAGE_SIZE);
 
     // Create a resource that reloads when selected_account_id or reload_trigger changes
     let transactions_resource = Resource::new(
@@ -49,6 +62,103 @@ pub fn TransactionsTable(
     // Track deleted transaction IDs to remove them from the UI immediately
     let (deleted_ids, set_deleted_ids) = signal::<Vec<i32>>(Vec::new());
 
+    // Combine persisted data with pending new rows, filtering out deleted ones
+    let combined_data = move || {
+        let deleted = deleted_ids.get();
+        let mut data: Vec<_> = table_data()
+            .into_iter()
+            .filter(|row| !deleted.contains(&row.id))
+            .collect();
+        data.extend(pending_new_rows.get());
+        data
+    };
+
+    // Pagination: only the rows of the current page are rendered
+    let total_rows = Memo::new(move |_| combined_data().len());
+    let total_pages = Memo::new(move |_| total_rows.get().div_ceil(page_size.get()).max(1));
+    // The stored page may be out of range, e.g. after deleting the last row of the last page
+    let current_page = Memo::new(move |_| page.get().min(total_pages.get() - 1));
+    let visible_rows = move || {
+        let size = page_size.get();
+        combined_data()
+            .into_iter()
+            .skip(current_page.get() * size)
+            .take(size)
+            .collect::<Vec<_>>()
+    };
+    // Computed outside of view! to keep comparison operators out of the macro's attribute parser
+    let on_first_page = move || current_page.get() == 0;
+    let on_last_page = move || current_page.get() + 1 >= total_pages.get();
+    let page_info = move || {
+        let total = total_rows.get();
+        if total == 0 {
+            "No transactions".to_string()
+        } else {
+            let first = current_page.get() * page_size.get() + 1;
+            let last = (first + page_size.get() - 1).min(total);
+            format!("Transactions {first}\u{2013}{last} of {total}")
+        }
+    };
+
+    // Choose the page size such that the rows of a page just fit into the window
+    // below the table header and above the pager. The height of a single-line row is
+    // measured from the rendered rows (rows with long notes may be higher, editing rows
+    // are ignored). It depends on the font size and is therefore re-measured on resize.
+    let row_height = StoredValue::new(DEFAULT_ROW_HEIGHT);
+    let recalc_page_size = move || {
+        let (Some(tbody), Some(window)) = (tbody_ref.get_untracked(), web_sys::window()) else {
+            return;
+        };
+        let window_height = window
+            .inner_height()
+            .ok()
+            .and_then(|h| h.as_f64())
+            .unwrap_or(0.0);
+        let table_top = tbody.get_bounding_client_rect().top() + window.scroll_y().unwrap_or(0.0);
+
+        let rows = tbody.children();
+        let mut single_line = f64::MAX;
+        for i in 0..rows.length() {
+            if let Some(row) = rows.item(i)
+                && !row.class_name().split_whitespace().any(|c| c == "editing")
+            {
+                single_line = single_line.min(row.get_bounding_client_rect().height());
+            }
+        }
+        if single_line.is_finite() && single_line > 10.0 {
+            row_height.set_value(single_line);
+        }
+
+        let pager_height = pager_ref
+            .get_untracked()
+            .map(|p| p.get_bounding_client_rect().height() + 24.0)
+            .unwrap_or(48.0);
+        let available = window_height - table_top - pager_height - BOTTOM_RESERVE;
+        let rows_that_fit = (available / row_height.get_value()).floor().max(0.0) as usize;
+        let new_size = rows_that_fit.max(MIN_PAGE_SIZE);
+        if new_size != page_size.get_untracked() {
+            set_page_size.set(new_size);
+        }
+    };
+
+    // (Re-)measure after the DOM has been updated: when data is loaded or the content above
+    // the table changes its height
+    Effect::new(move |_| {
+        let _ = transactions_resource.get();
+        let _ = error_message.get();
+        let _ = upload_status.get();
+        let _ = pending_new_rows.get();
+        request_animation_frame(recalc_page_size);
+    });
+    let resize_handle = window_event_listener(leptos::ev::resize, move |_| recalc_page_size());
+    on_cleanup(move || resize_handle.remove());
+
+    // Start with the first page when another account is selected
+    Effect::new(move |_| {
+        let _ = selected_account_id.get();
+        set_page.set(0);
+    });
+
     let add_new_row = move |_| {
         let new_id = next_id.get();
         let account_id = selected_account_id.get().unwrap_or(-1);
@@ -70,17 +180,8 @@ pub fn TransactionsTable(
         set_pending_new_rows.update(|rows| rows.push(new_row));
         set_editing_id.set(Some(new_id));
         set_next_id.set(new_id - 1);
-    };
-
-    // Combine persisted data with pending new rows, filtering out deleted ones
-    let combined_data = move || {
-        let deleted = deleted_ids.get();
-        let mut data: Vec<_> = table_data()
-            .into_iter()
-            .filter(|row| !deleted.contains(&row.id))
-            .collect();
-        data.extend(pending_new_rows.get());
-        data
+        // New rows are appended at the end of the table, so show the last page
+        set_page.set((combined_data().len() - 1) / page_size.get_untracked());
     };
 
     let trigger_file_select = move |_| {
@@ -120,6 +221,7 @@ pub fn TransactionsTable(
     };
 
     view! {
+        <div class="transactions-page">
         <div class="account-selector">
             <label for="account-select">"Select Account: "</label>
             <Suspense fallback=|| view! { <p>"Loading accounts..."</p> }>
@@ -180,7 +282,7 @@ pub fn TransactionsTable(
                 <p class="error">{msg}</p>
             })
         }}
-        <table class="table">
+        <table class="table transactions-table">
             <thead>
                 <tr>
                     <th class="header-cell">"Group ID"</th>
@@ -190,13 +292,13 @@ pub fn TransactionsTable(
                     <th class="header-cell">"Cash Amount"</th>
                     <th class="header-cell">"Cash Currency"</th>
                     <th class="header-cell">"Cash Date"</th>
-                    <th class="header-cell">"Note"</th>
+                    <th class="header-cell note">"Note"</th>
                     <th class="header-cell">"Actions"</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody node_ref=tbody_ref>
                 <For
-                    each=combined_data
+                    each=visible_rows
                     key=|row| row.id
                     children=move |row| {
                         view! {
@@ -215,6 +317,64 @@ pub fn TransactionsTable(
                 />
             </tbody>
         </table>
+        <div class="pager" node_ref=pager_ref>
+            <button
+                class="button"
+                title="First page"
+                disabled=on_first_page
+                on:click=move |_| set_page.set(0)
+            >
+                "\u{00ab}"
+            </button>
+            <button
+                class="button"
+                title="Previous page"
+                disabled=on_first_page
+                on:click=move |_| set_page.set(current_page.get().saturating_sub(1))
+            >
+                "\u{2039} Prev"
+            </button>
+            <label for="page-select">"Page"</label>
+            <select
+                id="page-select"
+                on:change=move |ev| {
+                    if let Ok(p) = event_target_value(&ev).parse::<usize>() {
+                        set_page.set(p);
+                    }
+                }
+            >
+                <For
+                    each=move || 0..total_pages.get()
+                    key=|p| *p
+                    children=move |p| {
+                        view! {
+                            <option value=p.to_string() prop:selected=move || p == current_page.get()>
+                                {p + 1}
+                            </option>
+                        }
+                    }
+                />
+            </select>
+            <span>"of " {move || total_pages.get()}</span>
+            <button
+                class="button"
+                title="Next page"
+                disabled=on_last_page
+                on:click=move |_| set_page.set(current_page.get() + 1)
+            >
+                "Next \u{203a}"
+            </button>
+            <button
+                class="button"
+                title="Last page"
+                disabled=on_last_page
+                on:click=move |_| set_page.set(total_pages.get() - 1)
+            >
+                "\u{00bb}"
+            </button>
+            <span class="pager-info">{page_info}</span>
+        </div>
+        </div>
     }
 }
 
@@ -242,7 +402,7 @@ fn EditableTransactionRow(
 
     let is_editing = move || editing_id.get() == Some(row_id);
     view! {
-        <tr>
+        <tr class:editing=is_editing>
             <Show
                 when=is_editing
                 fallback=move || {
@@ -254,7 +414,7 @@ fn EditableTransactionRow(
                             <td class="cell">{edit_cash_amount}</td>
                             <td class="cell">{edit_cash_currency}</td>
                             <td class="cell">{edit_cash_date}</td>
-                            <td class="cell">{edit_note}</td>
+                            <td class="cell note">{edit_note}</td>
                             <td class="button-cell">
                                 <img
                                     class="icon"
@@ -370,7 +530,7 @@ fn EditableTransactionRow(
                         on:input=move |ev| set_edit_cash_date.set(event_target_value(&ev))
                     />
                 </td>
-                <td class="cell edit">
+                <td class="cell edit note">
                     <input
                         type="text"
                         class="input"
