@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE filters SET\n                search_string=$1\n            WHERE name=$2 AND account_id=$3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "600c490a3bdef0d2e6cd9fa4d4c392a3f4e4ff3f8187dd2fb9339901652723a7"
+}

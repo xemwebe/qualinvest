@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "CREATE TABLE IF NOT EXISTS filters (\n                name TEXT NOT NULL,\n                account_id INTEGER NOT NULL,\n                search_string TEXT NOT NULL,\n                FOREIGN KEY(account_id) REFERENCES accounts(id),\n                PRIMARY KEY (name, account_id))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c7881f4a99202cc537cbbd358935a45118051551e2a45cec4a2153dee3601540"
+}

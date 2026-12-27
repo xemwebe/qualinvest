@@ -15,6 +15,7 @@ use finql::{
 };
 
 pub mod accounts;
+pub mod filter;
 pub mod parser;
 pub mod performance;
 pub mod plot;
