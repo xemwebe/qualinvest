@@ -1,5 +1,7 @@
-use crate::account::{AccountOption, get_accounts};
-use crate::filters::{FilterView, delete_filter, get_filters, insert_filter, update_filter};
+use crate::account::AccountOption;
+use crate::filters::{
+    FilterView, delete_filter, get_filter_accounts, get_filters, insert_filter, update_filter,
+};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos::wasm_bindgen::JsCast;
@@ -14,7 +16,7 @@ pub fn FiltersPage() -> impl IntoView {
     let accounts = RwSignal::new(None::<Result<Vec<AccountOption>, ServerFnError>>);
     Effect::new(move |_| {
         spawn_local(async move {
-            accounts.set(Some(get_accounts().await));
+            accounts.set(Some(get_filter_accounts().await));
         });
     });
     let (selected_ids, set_selected_ids) = signal::<Vec<i32>>(Vec::new());

@@ -1,3 +1,4 @@
+use crate::account::AccountOption;
 use cfg_if::cfg_if;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -14,8 +15,12 @@ cfg_if! {
     if #[cfg(feature = "ssr")] {
         use finql::postgres::PostgresDB;
 
-        /// Returns the database connection if the logged-in user is an admin or has access
-        /// to the given account, otherwise an error.
+        /// Returns the database connection if the logged-in user has been granted access
+        /// rights to the given account, otherwise an error.
+        ///
+        /// Filters belong to an account and are only available to the users the account has
+        /// been assigned to. This applies to administrators as well: being an admin gives no
+        /// access to the filters of accounts the admin has no access right for.
         async fn db_for_account(account_id: i32) -> Result<PostgresDB, ServerFnError> {
             use crate::auth::PostgresBackend;
             use axum_login::AuthSession;
@@ -28,16 +33,15 @@ cfg_if! {
                 .ok_or_else(|| ServerFnError::new("Unauthorized"))?;
 
             let db = crate::db::get_db()?;
-            if !user.is_admin {
-                let user_accounts = db.get_user_accounts(user.id).await.map_err(|e| {
-                    ServerFnError::new(format!("Failed to get user accounts: {}", e))
-                })?;
-                if !user_accounts.iter().any(|a| a.id == Some(account_id)) {
-                    return Err(ServerFnError::new(format!(
-                        "Forbidden: Cannot access account {}",
-                        account_id
-                    )));
-                }
+            let valid_ids = db
+                .valid_accounts(user.id, &[account_id])
+                .await
+                .map_err(|e| ServerFnError::new(format!("Failed to check account access: {}", e)))?;
+            if !valid_ids.contains(&account_id) {
+                return Err(ServerFnError::new(format!(
+                    "Forbidden: Cannot access account {}",
+                    account_id
+                )));
             }
             Ok(db)
         }
@@ -49,6 +53,38 @@ cfg_if! {
             Ok(())
         }
     }
+}
+
+/// The accounts the logged-in user has access rights for, i.e. those whose filters can be
+/// accessed. In contrast to `get_accounts` this does not include all accounts for admins.
+#[server(GetFilterAccounts, "/api")]
+pub async fn get_filter_accounts() -> Result<Vec<AccountOption>, ServerFnError> {
+    use crate::auth::PostgresBackend;
+    use axum_login::AuthSession;
+    use qualinvest_core::user::UserHandler;
+
+    let auth: AuthSession<PostgresBackend> = expect_context();
+    let user = auth
+        .user()
+        .await
+        .ok_or_else(|| ServerFnError::new("Unauthorized"))?;
+
+    let db = crate::db::get_db()?;
+    let accounts = db
+        .get_user_accounts(user.id)
+        .await
+        .map_err(|e| ServerFnError::new(format!("Failed to get user accounts: {}", e)))?;
+    Ok(accounts
+        .into_iter()
+        .filter_map(|a| {
+            a.id.map(|id| AccountOption {
+                id,
+                broker: a.broker,
+                account_name: a.account_name,
+                user_name: None,
+            })
+        })
+        .collect())
 }
 
 #[server(GetFilters, "/api")]
