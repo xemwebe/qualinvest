@@ -5,8 +5,8 @@ use time::Date;
 
 use finql::{
     datatypes::{Currency, CurrencyISOCode, DataError, Transaction, TransactionHandler},
-    postgres::transaction_handler::RawTransaction,
     postgres::PostgresDB,
+    postgres::transaction_handler::RawTransaction,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,6 +91,15 @@ pub trait AccountHandler: TransactionHandler {
         account_id: i32,
         start: Date,
         end: Date,
+    ) -> Result<Vec<Transaction>, DataError>;
+
+    /// Get transactions filtered by account id in time range of specific transaction type
+    async fn get_all_transactions_with_account_in_range_of_type(
+        &self,
+        account_id: i32,
+        start: Date,
+        end: Date,
+        trans_type: &str,
     ) -> Result<Vec<Transaction>, DataError>;
 
     /// Get transactions filtered by a list of account ids
@@ -545,6 +554,67 @@ impl AccountHandler for PostgresDB {
             account_id,
             start,
             end,
+        )
+        .fetch_all(&self.pool)
+        .await?
+        {
+            let currency_isocode = CurrencyISOCode::new(&row.iso_code)?;
+            let transaction = RawTransaction {
+                id: Some(row.id),
+                trans_type: row.trans_type,
+                asset: row.asset_id,
+                cash_amount: row.cash_amount,
+                cash_currency: Currency::new(
+                    Some(row.cash_currency_id),
+                    currency_isocode,
+                    Some(row.rounding_digits),
+                ),
+                cash_date: row.cash_date,
+                related_trans: row.related_trans,
+                position: row.position,
+                note: row.note,
+            };
+            transactions.push(transaction.to_transaction()?);
+        }
+        Ok(transactions)
+    }
+
+    /// Get transactions filtered by account id in time range of specific transaction type
+    async fn get_all_transactions_with_account_in_range_of_type(
+        &self,
+        account_id: i32,
+        start: Date,
+        end: Date,
+        trans_type: &str,
+    ) -> Result<Vec<Transaction>, DataError> {
+        let mut transactions = Vec::new();
+        for row in sqlx::query!(
+            "SELECT
+                    t.id,
+                    t.trans_type,
+                    t.asset_id,
+                    t.cash_amount,
+                    t.cash_currency_id,
+                    t.cash_date,
+                    t.related_trans,
+                    t.position,
+                    t.note,
+                    c.iso_code,
+                    c.rounding_digits
+                FROM
+                    transactions t,
+                    account_transactions a,
+                    currencies c
+                WHERE
+                    a.account_id = $1
+                    AND a.transaction_id = t.id
+                    AND t.cash_date BETWEEN $2 AND $3
+                    AND c.id = t.cash_currency_id
+                    AND t.trans_type = $4",
+            account_id,
+            start,
+            end,
+            trans_type
         )
         .fetch_all(&self.pool)
         .await?

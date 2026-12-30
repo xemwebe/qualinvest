@@ -2,6 +2,7 @@ use crate::account::AccountOption;
 use crate::filters::{
     FilterView, delete_filter, get_filter_accounts, get_filters, insert_filter, update_filter,
 };
+use crate::time_range::{TimeRange, TimeRangeSelector};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos::wasm_bindgen::JsCast;
@@ -21,6 +22,8 @@ pub fn FiltersPage() -> impl IntoView {
     });
     let (selected_ids, set_selected_ids) = signal::<Vec<i32>>(Vec::new());
     let (active_id, set_active_id) = signal::<Option<i32>>(None);
+    // Time range chosen in the form below the tabs; not yet used by anything on this page
+    let (_selected_time_range, set_selected_time_range) = signal(TimeRange::All);
 
     // The active tab, falling back to the first one if the active account has been deselected
     let current_tab = Memo::new(move |_| {
@@ -125,6 +128,9 @@ pub fn FiltersPage() -> impl IntoView {
                     }
                 }
             />
+            <div class="time-range-wrapper">
+                <TimeRangeSelector set_selected=set_selected_time_range />
+            </div>
         </div>
     }
 }
