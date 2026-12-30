@@ -1,6 +1,7 @@
 use crate::account::AccountOption;
 use crate::filters::{
-    FilterView, delete_filter, get_filter_accounts, get_filters, insert_filter, update_filter,
+    FilterView, FilteredTransactionsView, delete_filter, get_filter_accounts,
+    get_filtered_transactions, get_filters, insert_filter, update_filter,
 };
 use crate::time_range::{TimeRange, TimeRangeSelector};
 use leptos::prelude::*;
@@ -22,8 +23,34 @@ pub fn FiltersPage() -> impl IntoView {
     });
     let (selected_ids, set_selected_ids) = signal::<Vec<i32>>(Vec::new());
     let (active_id, set_active_id) = signal::<Option<i32>>(None);
-    // Time range chosen in the form below the tabs; not yet used by anything on this page
-    let (_selected_time_range, set_selected_time_range) = signal(TimeRange::All);
+    let (selected_time_range, set_selected_time_range) = signal(TimeRange::All);
+    // Incremented whenever a filter has been inserted, updated or deleted
+    let (filters_version, set_filters_version) = signal(0u32);
+
+    // Categorize the transactions of the selected accounts again whenever the selected
+    // accounts, the filters or the time range change. Like the accounts, this is requested in
+    // the browser only.
+    let filtered = RwSignal::new(None::<Result<FilteredTransactionsView, ServerFnError>>);
+    let latest_request = StoredValue::new(0u32);
+    Effect::new(move |_| {
+        let account_ids = selected_ids.get();
+        let time_range = selected_time_range.get();
+        filters_version.track();
+
+        let request = latest_request.get_value() + 1;
+        latest_request.set_value(request);
+        if account_ids.is_empty() {
+            filtered.set(None);
+            return;
+        }
+        spawn_local(async move {
+            let result = get_filtered_transactions(account_ids, time_range).await;
+            // Ignore the response if a newer request has been started in the meantime
+            if latest_request.try_get_value() == Some(request) {
+                filtered.set(Some(result));
+            }
+        });
+    });
 
     // The active tab, falling back to the first one if the active account has been deselected
     let current_tab = Memo::new(move |_| {
@@ -123,7 +150,7 @@ pub fn FiltersPage() -> impl IntoView {
                 children=move |id| {
                     view! {
                         <div class="tab-panel" role="tabpanel" class:hidden=move || is_hidden(id)>
-                            <FiltersTab account_id=id />
+                            <FiltersTab account_id=id set_filters_version=set_filters_version />
                         </div>
                     }
                 }
@@ -131,12 +158,90 @@ pub fn FiltersPage() -> impl IntoView {
             <div class="time-range-wrapper">
                 <TimeRangeSelector set_selected=set_selected_time_range />
             </div>
+            {move || {
+                filtered.get().map(|result| match result {
+                    Ok(data) => {
+                        let accounts = accounts.get().and_then(|r| r.ok()).unwrap_or_default();
+                        view! { <FilteredTransactionsTables data=data accounts=accounts /> }.into_any()
+                    }
+                    Err(e) => view! {
+                        <p class="error">{format!("Failed to categorize transactions: {}", e)}</p>
+                    }.into_any(),
+                })
+            }}
+        </div>
+    }
+}
+
+/// The result of applying the filters to the cash transactions of the selected accounts:
+/// one table with the total amount per category (filter), one with the transactions that
+/// have not been categorized.
+#[component]
+fn FilteredTransactionsTables(
+    data: FilteredTransactionsView,
+    accounts: Vec<AccountOption>,
+) -> impl IntoView {
+    let account_name = move |id: i32| {
+        accounts
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.display_name())
+            .unwrap_or_else(|| format!("Account {}", id))
+    };
+    let no_categories = data.categories.is_empty();
+    let no_uncategorized = data.uncategorized.is_empty();
+
+    view! {
+        <div class="filtered-transactions">
+            <h2>"Categories"</h2>
+            <table class="table categories-table">
+                <thead>
+                    <tr>
+                        <th class="header-cell">"Category"</th>
+                        <th class="header-cell">"Amount"</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {data.categories.into_iter().map(|category| view! {
+                        <tr>
+                            <td class="cell">{category.name}</td>
+                            <td class="cell">{format!("{:.2}", category.amount)}</td>
+                        </tr>
+                    }).collect_view()}
+                </tbody>
+            </table>
+            {no_categories.then(|| view! { <p>"No categorized transactions."</p> })}
+
+            <h2>"Uncategorized Transactions"</h2>
+            <table class="table transactions-table uncategorized-table">
+                <thead>
+                    <tr>
+                        <th class="header-cell">"Account"</th>
+                        <th class="header-cell">"Date"</th>
+                        <th class="header-cell">"Amount"</th>
+                        <th class="header-cell">"Currency"</th>
+                        <th class="header-cell note">"Note"</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {data.uncategorized.into_iter().map(|t| view! {
+                        <tr>
+                            <td class="cell">{account_name(t.account_id)}</td>
+                            <td class="cell">{t.date}</td>
+                            <td class="cell">{format!("{:.2}", t.amount)}</td>
+                            <td class="cell">{t.currency}</td>
+                            <td class="cell note">{t.note}</td>
+                        </tr>
+                    }).collect_view()}
+                </tbody>
+            </table>
+            {no_uncategorized.then(|| view! { <p>"No uncategorized transactions."</p> })}
         </div>
     }
 }
 
 #[component]
-fn FiltersTab(account_id: i32) -> impl IntoView {
+fn FiltersTab(account_id: i32, set_filters_version: WriteSignal<u32>) -> impl IntoView {
     let filters = Resource::new(
         move || account_id,
         |id| async move { get_filters(id).await },
@@ -146,7 +251,13 @@ fn FiltersTab(account_id: i32) -> impl IntoView {
         <Suspense fallback=|| view! { <p>"Loading filters..."</p> }>
             {move || {
                 filters.get().map(|result| match result {
-                    Ok(list) => view! { <FiltersTable account_id=account_id filters=list /> }.into_any(),
+                    Ok(list) => view! {
+                        <FiltersTable
+                            account_id=account_id
+                            filters=list
+                            set_filters_version=set_filters_version
+                        />
+                    }.into_any(),
                     Err(e) => view! {
                         <p class="error">{format!("Failed to load filters: {}", e)}</p>
                     }.into_any(),
@@ -167,7 +278,11 @@ struct FilterRow {
 }
 
 #[component]
-fn FiltersTable(account_id: i32, filters: Vec<FilterView>) -> impl IntoView {
+fn FiltersTable(
+    account_id: i32,
+    filters: Vec<FilterView>,
+    set_filters_version: WriteSignal<u32>,
+) -> impl IntoView {
     let initial_rows: Vec<FilterRow> = filters
         .into_iter()
         .enumerate()
@@ -228,6 +343,7 @@ fn FiltersTable(account_id: i32, filters: Vec<FilterView>) -> impl IntoView {
                                 set_editing_key=set_editing_key
                                 set_table_data=set_table_data
                                 set_error_message=set_error_message
+                                set_filters_version=set_filters_version
                             />
                         }
                     }
@@ -248,6 +364,7 @@ fn EditableFilterRow(
     set_editing_key: WriteSignal<Option<u32>>,
     set_table_data: WriteSignal<Vec<FilterRow>>,
     set_error_message: WriteSignal<Option<String>>,
+    set_filters_version: WriteSignal<u32>,
 ) -> impl IntoView {
     let key = row.key;
     let saved = RwSignal::new(row.saved);
@@ -287,6 +404,7 @@ fn EditableFilterRow(
                     set_saved_search.set(filter.search_string);
                     saved.set(true);
                     set_editing_key.set(None);
+                    set_filters_version.update(|v| *v += 1);
                 }
                 // stay in edit mode, such that the input can be corrected
                 Err(e) => {
@@ -315,6 +433,8 @@ fn EditableFilterRow(
                     Ok(_) => {
                         log::info!("Filter deleted successfully");
                         set_error_message.set(None);
+                        // before the row (and the signals it owns) is removed
+                        set_filters_version.update(|v| *v += 1);
                         remove_row();
                     }
                     Err(e) => {

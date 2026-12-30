@@ -1,4 +1,5 @@
 use crate::account::AccountOption;
+use crate::time_range::TimeRange;
 use cfg_if::cfg_if;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,31 @@ pub struct FilterView {
     pub name: String,
     pub account_id: i32,
     pub search_string: String,
+}
+
+/// Sum of the cash amounts of all transactions matched by the filter with this name
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CategoryView {
+    pub name: String,
+    pub amount: f64,
+}
+
+/// A cash transaction that has not been assigned to a category
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UncategorizedTransactionView {
+    pub account_id: i32,
+    pub id: Option<i32>,
+    pub date: String,
+    pub amount: f64,
+    pub currency: String,
+    pub note: Option<String>,
+}
+
+/// Result of applying the filters of a set of accounts to their cash transactions
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FilteredTransactionsView {
+    pub categories: Vec<CategoryView>,
+    pub uncategorized: Vec<UncategorizedTransactionView>,
 }
 
 cfg_if! {
@@ -170,4 +196,79 @@ pub async fn delete_filter(name: String, account_id: i32) -> Result<(), ServerFn
     db.delete_filter(&name, account_id)
         .await
         .map_err(|e| ServerFnError::new(format!("Failed to delete filter: {}", e)))
+}
+
+/// Apply the filters of the given accounts to their cash transactions in the given time
+/// range. Returns the total amount per filter (category) and the transactions that have
+/// not been categorized.
+#[server(GetFilteredTransactions, "/api")]
+pub async fn get_filtered_transactions(
+    account_ids: Vec<i32>,
+    time_range: TimeRange,
+) -> Result<FilteredTransactionsView, ServerFnError> {
+    use crate::global_settings::GlobalSettings;
+    use log::debug;
+    use qualinvest_core::filtered_transactions::categorize_transactions;
+
+    debug!("get_filtered_transactions called for accounts {account_ids:?}, {time_range:?}");
+
+    if account_ids.is_empty() {
+        return Ok(FilteredTransactionsView::default());
+    }
+    let mut db = None;
+    for account_id in &account_ids {
+        db = Some(db_for_account(*account_id).await?);
+    }
+    let db = db.ok_or_else(|| ServerFnError::new("Database is missing."))?;
+
+    let inception = use_context::<GlobalSettings>()
+        .map(|settings| settings.inception_date.date())
+        .ok_or_else(|| ServerFnError::new("Global settings are missing."))?;
+    let (start, end) = time_range.to_period_dates();
+    let start = start
+        .date(Some(inception), None)
+        .map_err(|e| ServerFnError::new(format!("Invalid start date: {}", e)))?;
+    let end = end
+        .date(Some(inception), None)
+        .map_err(|e| ServerFnError::new(format!("Invalid end date: {}", e)))?;
+
+    let result = categorize_transactions(&account_ids, start, end, &db)
+        .await
+        .map_err(|e| ServerFnError::new(e.to_string()))?;
+
+    let mut categories: Vec<CategoryView> = result
+        .categories
+        .into_iter()
+        .map(|(name, amount)| CategoryView { name, amount })
+        .collect();
+    categories.sort_by(|a, b| a.name.cmp(&b.name));
+
+    let mut uncategorized: Vec<UncategorizedTransactionView> = result
+        .uncategorized
+        .into_iter()
+        .flat_map(|(account_id, transactions)| {
+            transactions
+                .into_iter()
+                .map(move |t| UncategorizedTransactionView {
+                    account_id,
+                    id: t.id,
+                    date: t.cash_flow.date.to_string(),
+                    amount: t.cash_flow.amount.amount,
+                    currency: t.cash_flow.amount.currency.iso_code.to_string(),
+                    note: t.note,
+                })
+        })
+        .collect();
+    // newest first; ISO dates sort correctly as strings
+    uncategorized.sort_by(|a, b| {
+        b.date
+            .cmp(&a.date)
+            .then(a.account_id.cmp(&b.account_id))
+            .then(a.id.cmp(&b.id))
+    });
+
+    Ok(FilteredTransactionsView {
+        categories,
+        uncategorized,
+    })
 }

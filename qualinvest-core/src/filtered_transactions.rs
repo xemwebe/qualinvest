@@ -2,7 +2,7 @@ use crate::filter::FilterHandler;
 use finql::datatypes::Transaction;
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 use time::Date;
 
@@ -24,7 +24,8 @@ pub async fn categorize_transactions(
     account_ids: &[i32],
     start: Date,
     end: Date,
-    db: &dyn FilterHandler,
+    // `Sync` makes the returned future `Send`, as required e.g. by server functions
+    db: &(dyn FilterHandler + Sync),
 ) -> Result<FilteredTransactions, FilterError> {
     let mut uncategorized = HashMap::new();
     let mut categories = HashMap::new();
@@ -32,7 +33,7 @@ pub async fn categorize_transactions(
         let transactions = db
             .get_all_transactions_with_account_in_range_of_type(*account_id, start, end, "c")
             .await?;
-        let mut uncategorized_transactions = Vec::new();
+        let mut categorized_transactions = HashSet::new();
         for filter in db.get_filters_by_account(*account_id).await? {
             let re = Regex::new(&filter.search_string)?;
             for tr in &transactions {
@@ -40,12 +41,15 @@ pub async fn categorize_transactions(
                     if re.is_match(note.as_bytes()) {
                         *categories.entry(filter.name.clone()).or_default() +=
                             tr.cash_flow.amount.amount;
-                    } else {
-                        uncategorized_transactions.push(tr.clone());
+                        categorized_transactions.insert(tr.id.unwrap_or_default());
                     }
                 }
             }
         }
+        let uncategorized_transactions = transactions
+            .into_iter()
+            .filter(|t| !categorized_transactions.contains(&t.id.unwrap_or_default()))
+            .collect();
         uncategorized.insert(*account_id, uncategorized_transactions);
     }
     Ok(FilteredTransactions {
