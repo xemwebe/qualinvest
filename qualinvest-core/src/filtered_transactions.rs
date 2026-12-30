@@ -20,7 +20,7 @@ pub struct FilteredTransactions {
     pub uncategorized: HashMap<i32, Vec<Transaction>>,
 }
 
-pub async fn categorize_transacttions(
+pub async fn categorize_transactions(
     account_ids: &[i32],
     start: Date,
     end: Date,
