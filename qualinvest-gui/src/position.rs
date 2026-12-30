@@ -1,8 +1,16 @@
-use cfg_if::cfg_if;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::time_range::TimeRange;
+use cfg_if::cfg_if;
+
+cfg_if! {
+    if #[cfg(feature = "ssr")] {
+        use std::sync::Arc;
+        use finql::datatypes::CurrencyISOCode;
+        use finql::time_series::TimeSeries;
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PositionRow {
@@ -34,36 +42,6 @@ pub struct PositionData {
     pub cash: PositionRow,
     pub assets: Vec<PositionRow>,
     pub totals: PositionTotalsView,
-}
-
-cfg_if! {
-    if #[cfg(feature = "ssr")] {
-        use std::sync::Arc;
-        use finql::datatypes::CurrencyISOCode;
-        use finql::period_date::PeriodDate;
-        use finql::time_series::TimeSeries;
-        use crate::time_range::{TimeRangePoint, CustomTimeRange};
-
-        fn time_range_to_period_dates(time_range: TimeRange) -> (PeriodDate, PeriodDate) {
-            match time_range {
-                TimeRange::All => (PeriodDate::Inception, PeriodDate::Today),
-                TimeRange::Latest => (PeriodDate::Today, PeriodDate::Today),
-                TimeRange::Custom(CustomTimeRange { start, end }) => {
-                    let start = match start {
-                        TimeRangePoint::Inception => PeriodDate::Inception,
-                        TimeRangePoint::Today => PeriodDate::Today,
-                        TimeRangePoint::Custom(date) => PeriodDate::FixedDate(date),
-                    };
-                    let end = match end {
-                        TimeRangePoint::Inception => PeriodDate::Inception,
-                        TimeRangePoint::Today => PeriodDate::Today,
-                        TimeRangePoint::Custom(date) => PeriodDate::FixedDate(date),
-                    };
-                    (start, end)
-                }
-            }
-        }
-    }
 }
 
 #[server(GetPositions, "/api")]
@@ -110,7 +88,7 @@ pub async fn get_positions(
         .await
         .map_err(|e| ServerFnError::new(format!("Failed to get currency: {}", e)))?;
 
-    let (start, end) = time_range_to_period_dates(time_range);
+    let (start, end) = time_range.to_period_dates();
 
     let (portfolio, _totals) =
         qualinvest_core::position::calculate_position_for_period_for_accounts(
@@ -225,7 +203,7 @@ pub async fn get_performance_graph(
         }
     }
 
-    let (start_pd, end_pd) = time_range_to_period_dates(time_range);
+    let (start_pd, end_pd) = time_range.to_period_dates();
 
     let end = end_pd
         .date(None)

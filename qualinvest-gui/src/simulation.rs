@@ -60,28 +60,6 @@ cfg_if! {
         use qualinvest_core::plot::make_plot;
         use time::Date;
         use time::macros::format_description;
-        use crate::time_range::{TimeRangePoint, CustomTimeRange};
-
-        fn time_range_to_dates(time_range: TimeRange) -> Result<(PeriodDate, PeriodDate), ServerFnError> {
-            let (start, end) = match time_range {
-                TimeRange::All     => (PeriodDate::Inception, PeriodDate::Today),
-                TimeRange::Latest  => (PeriodDate::Today,     PeriodDate::Today),
-                TimeRange::Custom(CustomTimeRange { start, end }) => {
-                    let s = match start {
-                        TimeRangePoint::Inception     => PeriodDate::Inception,
-                        TimeRangePoint::Today         => PeriodDate::Today,
-                        TimeRangePoint::Custom(date)  => PeriodDate::FixedDate(date),
-                    };
-                    let e = match end {
-                        TimeRangePoint::Inception     => PeriodDate::Inception,
-                        TimeRangePoint::Today         => PeriodDate::Today,
-                        TimeRangePoint::Custom(date)  => PeriodDate::FixedDate(date),
-                    };
-                    (s, e)
-                }
-            };
-            Ok((start, end))
-        }
 
         fn parse_date(s: &str) -> Result<Date, ServerFnError> {
             let fmt = format_description!("[year]-[month]-[day]");
@@ -251,7 +229,7 @@ pub async fn run_strategies(
 
     let db = crate::db::get_db()?;
 
-    let (start_pd, end_pd) = time_range_to_dates(time_range)?;
+    let (start_pd, end_pd) = time_range.to_period_dates();
 
     // Resolve the end date first (no transactions needed for that)
     let end = end_pd

@@ -1,12 +1,33 @@
+use cfg_if::cfg_if;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
-use time::{macros::format_description, Date};
+use time::{Date, macros::format_description};
+
+cfg_if! {
+    if #[cfg(feature = "ssr")] {
+        use finql::period_date::PeriodDate;
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TimeRange {
     All,
     Latest,
     Custom(CustomTimeRange),
+}
+
+#[cfg(feature = "ssr")]
+impl TimeRange {
+    pub fn to_period_dates(&self) -> (PeriodDate, PeriodDate) {
+        let (start, end) = match self {
+            TimeRange::All => (PeriodDate::Inception, PeriodDate::Today),
+            TimeRange::Latest => (PeriodDate::Today, PeriodDate::Today),
+            TimeRange::Custom(CustomTimeRange { start, end }) => {
+                (start.to_period_date(), end.to_period_date())
+            }
+        };
+        (start, end)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +41,17 @@ pub enum TimeRangePoint {
     Inception,
     Today,
     Custom(Date),
+}
+
+#[cfg(feature = "ssr")]
+impl TimeRangePoint {
+    pub fn to_period_date(&self) -> PeriodDate {
+        match self {
+            TimeRangePoint::Inception => PeriodDate::Inception,
+            TimeRangePoint::Today => PeriodDate::Today,
+            TimeRangePoint::Custom(date) => PeriodDate::FixedDate(*date),
+        }
+    }
 }
 
 #[component]
