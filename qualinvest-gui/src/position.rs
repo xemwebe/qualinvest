@@ -206,7 +206,7 @@ pub async fn get_performance_graph(
     let (start_pd, end_pd) = time_range.to_period_dates();
 
     let end = end_pd
-        .date(None)
+        .date(None, None)
         .map_err(|e| ServerFnError::new(format!("Failed to resolve end date: {}", e)))?;
     let transactions = db
         .get_transactions_before_time(&account_ids, end)

@@ -233,7 +233,7 @@ pub async fn run_strategies(
 
     // Resolve the end date first (no transactions needed for that)
     let end = end_pd
-        .date(None)
+        .date(None, None)
         .map_err(|e| ServerFnError::new(format!("Failed to resolve end date: {}", e)))?;
 
     // Use Inception start → resolve from a minimal placeholder date
@@ -245,11 +245,11 @@ pub async fn run_strategies(
             // Fall back to the earliest date we can: use end itself if nothing better
             // (the user should pick a Custom range for meaningful simulations)
             PeriodDate::Today
-                .date(None)
+                .date(None, None)
                 .map_err(|e| ServerFnError::new(format!("Failed to resolve start date: {}", e)))?
         }
         other => other
-            .date(None)
+            .date(None, None)
             .map_err(|e| ServerFnError::new(format!("Failed to resolve start date: {}", e)))?,
     };
     debug!("Time range: start={start:?}, end={end:?}");

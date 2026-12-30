@@ -4,7 +4,7 @@ use finql::datatypes::Currency;
 use finql::market::Market;
 use finql::period_date::PeriodDate;
 use finql::portfolio::{
-    calculate_position_for_period, PortfolioPosition, PositionError, PositionTotals,
+    PortfolioPosition, PositionError, PositionTotals, calculate_position_for_period,
 };
 use finql::postgres::PostgresDB;
 
@@ -18,7 +18,7 @@ pub async fn calculate_position_for_period_for_accounts(
     end: PeriodDate,
     db: Arc<PostgresDB>,
 ) -> Result<(PortfolioPosition, PositionTotals), PositionError> {
-    let end = end.date(None)?;
+    let end = end.date(None, None)?;
     let transactions = db.get_transactions_before_time(account_ids, end).await?;
     let start = start.date_from_trades(&transactions)?;
     let market = Market::new_with_date_range(db, start, end).await?;

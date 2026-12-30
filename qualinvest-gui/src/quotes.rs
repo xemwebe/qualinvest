@@ -25,7 +25,6 @@ cfg_if! {
         use finql::time_series::{TimeSeries, TimeValue};
         use qualinvest_core::plot::make_plot;
         use time::{OffsetDateTime, UtcOffset};
-        use crate::time_range::TimeRangePoint;
         use crate::global_settings::GlobalSettings;
         use crate::error::Error;
 
@@ -75,34 +74,21 @@ cfg_if! {
                 .ok_or(Error::MissingGlobalSettings)
         }
 
-        async fn get_start(tr: &TimeRange, db: &PostgresDB, ticker_id: i32) -> Result<OffsetDateTime, Error> {
-            Ok(match tr {
-                TimeRange::All => get_inception_date()?,
-                TimeRange::Latest => if let Some(latest) = db.get_latest_quote_date_for_ticker(ticker_id).await.map_err(|e| Error::DatabaseRequestFailed(e.to_string()))? {
-                    latest
+        async fn get_period_times(tr: &TimeRange, db: &PostgresDB, ticker_id: i32) -> Result<(OffsetDateTime, OffsetDateTime), Error> {
+            let (start, end) = tr.to_period_dates();
+            let inception = get_inception_date()?.date();
+            let today = OffsetDateTime::now_utc().date();
+            let last_date = if let Some(latest) = db.get_latest_quote_date_for_ticker(ticker_id).await.map_err(|e| Error::DatabaseRequestFailed(e.to_string()))? {
+                    latest.date()
                 } else {
-                    get_inception_date()?
-                },
-                TimeRange::Custom(range) => match range.start {
-                    TimeRangePoint::Inception => get_inception_date()?,
-                    TimeRangePoint::Today => OffsetDateTime::now_utc(),
-                    TimeRangePoint::Custom(date) => date.midnight().assume_offset(UtcOffset::UTC),
-                },
-            })
+                    get_inception_date()?.date()
+                };
+            let start = start.date(Some(inception), Some(last_date)).map_err(|e| Error::DateError(e.to_string()))?;
+            let end = end.date(Some(inception), Some(today)).map_err(|e| Error::DateError(e.to_string()))?;
+            let start = start.midnight().assume_offset(UtcOffset::UTC);
+            let end = end.midnight().assume_offset(UtcOffset::UTC);
+            Ok((start, end))
         }
-
-        fn get_end(tr: &TimeRange) -> Result<OffsetDateTime, Error> {
-            Ok(match tr {
-                TimeRange::All => OffsetDateTime::now_utc(),
-                TimeRange::Latest => OffsetDateTime::now_utc(),
-                TimeRange::Custom(range) => match range.end {
-                    TimeRangePoint::Inception => get_inception_date()?,
-                    TimeRangePoint::Today => OffsetDateTime::now_utc(),
-                    TimeRangePoint::Custom(date) => date.midnight().assume_offset(UtcOffset::UTC),
-                },
-            })
-        }
-
     }
 }
 
@@ -158,7 +144,7 @@ pub async fn get_quotes_graph(filter: QuoteFilter) -> Result<String, ServerFnErr
 pub async fn update_quotes(ticker_id: i32, time_range: TimeRange) -> Result<(), ServerFnError> {
     use crate::auth::PostgresBackend;
     use axum_login::AuthSession;
-    use log::debug;
+    use log::{debug, trace};
     use std::sync::Arc;
 
     debug!(
@@ -178,13 +164,9 @@ pub async fn update_quotes(ticker_id: i32, time_range: TimeRange) -> Result<(), 
     }
 
     let db = Arc::new(crate::db::get_db().map_err(ServerFnError::new)?);
-    debug!("db created");
-    let start = get_start(&time_range, &db, ticker_id)
-        .await
-        .map_err(ServerFnError::new)?;
-    debug!("start is {start:?}");
-    let end = get_end(&time_range).map_err(ServerFnError::new)?;
-    debug!("end is {end:?}");
+    trace!("db created");
+    let (start, end) = get_period_times(&time_range, &db, ticker_id).await?;
+    debug!("update ticker for period {start:?} to {end:?}");
     let market = crate::db::get_market().map_err(ServerFnError::new)?;
     market
         .update_quote_history(ticker_id, start, end)
@@ -198,7 +180,7 @@ pub async fn update_quotes(ticker_id: i32, time_range: TimeRange) -> Result<(), 
 pub async fn delete_quotes(ticker_id: i32, time_range: TimeRange) -> Result<(), ServerFnError> {
     use crate::auth::PostgresBackend;
     use axum_login::AuthSession;
-    use log::debug;
+    use log::{debug, trace};
 
     debug!(
         "delete quotes called for ticker {} with time range {:?}",
@@ -217,13 +199,9 @@ pub async fn delete_quotes(ticker_id: i32, time_range: TimeRange) -> Result<(), 
     }
 
     let db = crate::db::get_db().map_err(ServerFnError::new)?;
-    debug!("db created");
-    let start = get_start(&time_range, &db, ticker_id)
-        .await
-        .map_err(ServerFnError::new)?;
-    debug!("start is {start:?}");
-    let end = get_end(&time_range).map_err(ServerFnError::new)?;
-    debug!("end is {end:?}");
+    trace!("db created");
+    let (start, end) = get_period_times(&time_range, &db, ticker_id).await?;
+    debug!("delete ticker for period {start:?} to {end:?}");
     db.delete_quotes_for_ticker_id_in_range(ticker_id, start, end)
         .await
         .map_err(ServerFnError::new)?;

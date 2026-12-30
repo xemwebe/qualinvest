@@ -14,6 +14,9 @@ pub enum TimeRange {
     All,
     Latest,
     Custom(CustomTimeRange),
+    YearToDate,
+    MonthToDate,
+    Year(i32),
 }
 
 #[cfg(feature = "ssr")]
@@ -25,6 +28,12 @@ impl TimeRange {
             TimeRange::Custom(CustomTimeRange { start, end }) => {
                 (start.to_period_date(), end.to_period_date())
             }
+            TimeRange::YearToDate => (PeriodDate::FirstOfCurrentYear, PeriodDate::Today),
+            TimeRange::MonthToDate => (PeriodDate::FirstOfCurrentMonth, PeriodDate::Today),
+            TimeRange::Year(year) => (
+                PeriodDate::FirstOfYear(*year),
+                PeriodDate::LastOfYear(*year),
+            ),
         };
         (start, end)
     }
@@ -61,10 +70,17 @@ pub fn TimeRangeSelector(set_selected: WriteSignal<TimeRange>) -> impl IntoView 
     let (end_point, set_end_point) = signal("Today".to_string());
     let (start_date, set_start_date) = signal(String::new());
     let (end_date, set_end_date) = signal(String::new());
+    let (year, set_year) = signal(String::new());
 
     // Update the selected TimeRange when any input changes
     let update_time_range = move || {
         let range = match range_type.get().as_str() {
+            "MonthToDate" => TimeRange::MonthToDate,
+            "YearToDate" => TimeRange::YearToDate,
+            "Year" => {
+                let year: i32 = year.get().parse().unwrap_or_default();
+                TimeRange::Year(year)
+            }
             "All" => TimeRange::All,
             "Latest" => TimeRange::Latest,
             "Custom" => {
@@ -115,6 +131,9 @@ pub fn TimeRangeSelector(set_selected: WriteSignal<TimeRange>) -> impl IntoView 
                     }
                     prop:value=move || range_type.get()
                 >
+                    <option value="MonthToDate">"Month-to-Date"</option>
+                    <option value="YearToDate">"Year-to-Date"</option>
+                    <option value="Year">"Year"</option>
                     <option value="Latest">"Latest"</option>
                     <option value="Custom">"Custom"</option>
                     <option value="All">"All"</option>
@@ -188,6 +207,19 @@ pub fn TimeRangeSelector(set_selected: WriteSignal<TimeRange>) -> impl IntoView 
                                     }
                                 }}
                             </div>
+                        </div>
+                    }.into_any()
+                } else if range_type.get() == "Year" {
+                    view! {
+                        <div class="custom-range-controls">
+                            <input
+                                type="number"
+                                on:input=move |ev| {
+                                    set_year.set(event_target_value(&ev));
+                                    update_time_range();
+                                }
+                                prop:value=move || year.get()
+                            />
                         </div>
                     }.into_any()
                 } else {

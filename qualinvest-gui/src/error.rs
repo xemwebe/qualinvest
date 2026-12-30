@@ -10,4 +10,6 @@ pub enum Error {
     NoQuotesAvailable,
     #[error("Database request failed")]
     DatabaseRequestFailed(String),
+    #[error("Date error: {0}")]
+    DateError(String),
 }
