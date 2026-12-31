@@ -6,7 +6,6 @@ use cfg_if::cfg_if;
 
 cfg_if! {
     if #[cfg(feature = "ssr")] {
-        use std::sync::Arc;
         use finql::datatypes::CurrencyISOCode;
         use finql::time_series::TimeSeries;
     }
@@ -49,14 +48,13 @@ pub async fn get_positions(
     account_ids: Vec<i32>,
     time_range: TimeRange,
 ) -> Result<PositionData, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
-    use qualinvest_core::user::UserHandler;
 
     debug!("get positions called for accounts {account_ids:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -96,7 +94,7 @@ pub async fn get_positions(
             &account_ids,
             start,
             end,
-            Arc::new(db),
+            db.handler(),
         )
         .await
         .map_err(|e| ServerFnError::new(format!("Failed to calculate positions: {}", e)))?;
@@ -168,18 +166,16 @@ pub async fn get_performance_graph(
     account_ids: Vec<i32>,
     time_range: TimeRange,
 ) -> Result<String, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use finql::Market;
     use log::debug;
-    use qualinvest_core::accounts::AccountHandler;
     use qualinvest_core::performance::calc_performance;
     use qualinvest_core::plot::make_plot;
-    use qualinvest_core::user::UserHandler;
 
     debug!("get performance graph called for accounts {account_ids:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -216,7 +212,7 @@ pub async fn get_performance_graph(
         .date_from_trades(&transactions)
         .map_err(|e| ServerFnError::new(format!("Failed to resolve start date: {}", e)))?;
 
-    let market = Market::new_with_date_range(Arc::new(db), start, end)
+    let market = Market::new_with_date_range(db.handler(), start, end)
         .await
         .map_err(|e| ServerFnError::new(format!("Failed to create market: {}", e)))?;
 

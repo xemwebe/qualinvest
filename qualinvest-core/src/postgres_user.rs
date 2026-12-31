@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use finql::datatypes::DataError;
 use finql::postgres::PostgresDB;
+use sqlx::Row;
 
 use crate::accounts::Account;
 use crate::user::{User, UserHandler};
@@ -297,6 +298,16 @@ impl UserHandler for PostgresDB {
             user_ids.push(row.user_id);
         }
         Ok(user_ids)
+    }
+
+    /// Get the name of a user with access rights to the account given by
+    /// account_id, if such a user exists
+    async fn get_account_owner_name(&self, account_id: i32) -> Result<Option<String>, DataError> {
+        let row = sqlx::query("SELECT u.name FROM users u, account_rights ar WHERE ar.account_id = $1 AND ar.user_id = u.id LIMIT 1")
+            .bind(account_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| r.try_get("name")).transpose()?)
     }
 
     /// Get list of account ids a user as access to

@@ -9,23 +9,17 @@ use std::fs;
 use std::io::{Write, stdout};
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::Arc;
 
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
 use log::{debug, info, trace};
 use time::OffsetDateTime;
 
-use finql::datatypes::{
-    Currency, QuoteHandler, Ticker, TransactionHandler,
-    date_time_helper::offset_date_time_from_str_standard,
-};
-use finql::postgres::PostgresDB;
+use finql::datatypes::{Currency, Ticker, date_time_helper::offset_date_time_from_str_standard};
 use finql::{Market, portfolio::calc_position};
+use qualinvest_core::database::Database;
 
-use qualinvest_core::{
-    Config, accounts::AccountHandler, performance::calc_performance, setup_market,
-};
+use qualinvest_core::{Config, performance::calc_performance, setup_market};
 
 #[derive(Parser)]
 #[clap(
@@ -222,14 +216,13 @@ async fn main() -> Result<()> {
         confy::load("qualinvest", None)?
     };
 
-    let db = PostgresDB::new(&config.db.url).await.unwrap();
+    let db = Database::new(&config.db).await.unwrap();
 
     if cli.debug {
         config.debug = true;
     }
 
-    let db = Arc::new(db);
-    let market = Market::new(db.clone()).await;
+    let market = Market::new(db.handler()).await;
 
     match cli.command {
         Command::CleanDb => {
@@ -249,7 +242,7 @@ async fn main() -> Result<()> {
                     .unwrap(),
                 None => db.get_all_transactions().await.unwrap(),
             };
-            let market = Market::new(db).await;
+            let market = Market::new(db.handler()).await;
             let mut position = calc_position(currency, &transactions, None, market.clone())
                 .await
                 .unwrap();
@@ -297,7 +290,7 @@ async fn main() -> Result<()> {
             } else if let Some(ticker_id) = args.ticker_id {
                 market.update_quote_for_ticker(ticker_id).await.unwrap();
             } else {
-                let market = setup_market(db.clone(), &config.market_data).await;
+                let market = setup_market(db.handler(), &config.market_data).await;
                 let failed_ticker = market.update_quotes().await.unwrap();
                 if !failed_ticker.is_empty() {
                     println!("Some ticker could not be updated: {:?}", failed_ticker);
@@ -315,7 +308,7 @@ async fn main() -> Result<()> {
             } else {
                 1
             };
-            let mut market = setup_market(db.clone(), &config.market_data).await;
+            let mut market = setup_market(db.handler(), &config.market_data).await;
             qualinvest_core::fill_quote_gaps(&mut market, min_size)
                 .await
                 .unwrap();
@@ -341,7 +334,7 @@ async fn main() -> Result<()> {
                     .expect("Indeterminate local time zone offset")
                     .date()
             };
-            let market = Market::new_with_date_range(db.clone(), start_date, end_date)
+            let market = Market::new_with_date_range(db.handler(), start_date, end_date)
                 .await
                 .unwrap();
             let currency = if let Some(currency) = args.currency {
@@ -412,7 +405,7 @@ async fn main() -> Result<()> {
                                 &hash,
                                 &path.to_string_lossy(),
                                 transaction_info,
-                                db.clone(),
+                                db.handler(),
                                 &market,
                                 &config.pdf,
                             )
@@ -485,7 +478,7 @@ async fn main() -> Result<()> {
                                 &hash,
                                 &path.to_string_lossy(),
                                 kontoauszug_data,
-                                db.clone(),
+                                db.handler(),
                                 &market,
                                 &config.pdf,
                             )

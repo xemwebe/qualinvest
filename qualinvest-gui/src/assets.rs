@@ -19,10 +19,9 @@ pub struct AssetView {
 
 cfg_if! {
     if #[cfg(feature = "ssr")] {
-        use finql::postgres::PostgresDB;
-        use finql::datatypes::AssetHandler;
+        use qualinvest_core::database::Database;
 
-        pub async fn get_assets_ssr(db: PostgresDB) -> Vec<AssetView> {
+        pub async fn get_assets_ssr(db: Database) -> Vec<AssetView> {
             if let Ok(assets) = db.get_asset_list_extended().await {
                 assets.into_iter().map(|a| AssetView {
                     id: a.id,
@@ -41,13 +40,13 @@ cfg_if! {
 
 #[server(Assets, "/api")]
 pub async fn get_assets() -> Result<RwSignal<Vec<AssetView>>, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
 
     debug!("get assets called");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let _user = auth
         .user()
         .await
@@ -64,14 +63,14 @@ pub async fn get_assets() -> Result<RwSignal<Vec<AssetView>>, ServerFnError> {
 
 #[server(InsertAsset, "/api")]
 pub async fn insert_asset(asset: AssetView) -> Result<i32, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
-    use finql::datatypes::{Asset, AssetHandler, Currency, CurrencyISOCode, Stock};
+    use finql::datatypes::{Asset, Currency, CurrencyISOCode, Stock};
     use log::debug;
 
     debug!("insert asset called with asset {asset:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -109,14 +108,14 @@ pub async fn insert_asset(asset: AssetView) -> Result<i32, ServerFnError> {
 
 #[server(UpdateAsset, "/api")]
 pub async fn update_asset(asset: AssetView) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
-    use finql::datatypes::{Asset, AssetHandler, Currency, CurrencyISOCode, Stock};
+    use finql::datatypes::{Asset, Currency, CurrencyISOCode, Stock};
     use log::debug;
 
     debug!("update asset called with asset {asset:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -154,14 +153,13 @@ pub async fn update_asset(asset: AssetView) -> Result<(), ServerFnError> {
 
 #[server(DeleteAsset, "/api")]
 pub async fn delete_asset(asset_id: i32) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
-    use finql::datatypes::AssetHandler;
     use log::debug;
 
     debug!("delete asset called with id {asset_id}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await

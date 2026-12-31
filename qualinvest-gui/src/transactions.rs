@@ -73,13 +73,9 @@ impl TransactionDisplay {
 
 cfg_if! {
     if #[cfg(feature = "ssr")] {
-        use finql::postgres::PostgresDB;
-        use qualinvest_core::{
-            accounts::AccountHandler,
-            user::UserHandler,
-        };
+        use qualinvest_core::database::Database;
 
-        pub async fn get_transactions_ssr(account_id: i32, db: PostgresDB) -> Vec<TransactionView> {
+        pub async fn get_transactions_ssr(account_id: i32, db: Database) -> Vec<TransactionView> {
             let accounts_to_query = vec![account_id];
 
             if let Ok(transactions) = db
@@ -111,13 +107,13 @@ cfg_if! {
 pub async fn get_transactions(
     filter: TransactionFilter,
 ) -> Result<RwSignal<Vec<TransactionView>>, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
 
     debug!("get transactions called with filter {filter:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -158,19 +154,17 @@ pub async fn insert_transaction(
     transaction: TransactionView,
     user_id: i32,
 ) -> Result<i32, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use finql::datatypes::{
-        Asset, AssetHandler, CashAmount, CashFlow, CurrencyISOCode, Stock, Transaction,
-        TransactionHandler, TransactionType,
+        Asset, CashAmount, CashFlow, CurrencyISOCode, Stock, Transaction, TransactionType,
     };
     use log::debug;
-    use qualinvest_core::accounts::AccountHandler;
     use time::Date;
 
     debug!("insert transaction called with transaction {transaction:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -273,18 +267,15 @@ pub async fn update_transaction(
     transaction: TransactionView,
     user_id: i32,
 ) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
-    use finql::datatypes::{
-        CashAmount, CashFlow, CurrencyISOCode, Transaction, TransactionHandler, TransactionType,
-    };
+    use finql::datatypes::{CashAmount, CashFlow, CurrencyISOCode, Transaction, TransactionType};
     use log::debug;
-    use qualinvest_core::accounts::AccountHandler;
     use time::Date;
 
     debug!("update transaction called with transaction {transaction:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -378,15 +369,13 @@ pub async fn update_transaction(
 
 #[server(DeleteTransaction, "/api")]
 pub async fn delete_transaction(transaction_id: i32, user_id: i32) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
-    use finql::datatypes::TransactionHandler;
     use log::{debug, error};
-    use qualinvest_core::accounts::AccountHandler;
 
     debug!("delete transaction called with id {transaction_id}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -449,11 +438,11 @@ pub async fn delete_transaction(transaction_id: i32, user_id: i32) -> Result<(),
 
 #[server(UploadTransactionFiles, "/api")]
 pub async fn upload_transaction_files(file_names: Vec<String>) -> Result<String, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::info;
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let _user = auth
         .user()
         .await

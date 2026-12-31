@@ -43,7 +43,6 @@ pub struct StrategyParams {
 
 cfg_if! {
     if #[cfg(feature = "ssr")] {
-        use std::sync::Arc;
         use log::debug;
 
         use finql::datatypes::{
@@ -210,14 +209,14 @@ pub async fn run_strategies(
     strategies: Vec<StrategyParams>,
     time_range: TimeRange,
 ) -> Result<String, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use futures::future::join_all;
     use log::debug;
 
     debug!("run_strategies called with {} strategies", strategies.len());
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let _user = auth
         .user()
         .await
@@ -254,7 +253,7 @@ pub async fn run_strategies(
     };
     debug!("Time range: start={start:?}, end={end:?}");
 
-    let market = Market::new_with_date_range(Arc::new(db), start, end)
+    let market = Market::new_with_date_range(db.handler(), start, end)
         .await
         .map_err(|e| ServerFnError::new(format!("Failed to create market: {}", e)))?;
 

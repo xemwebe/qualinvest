@@ -39,7 +39,7 @@ pub struct FilteredTransactionsView {
 
 cfg_if! {
     if #[cfg(feature = "ssr")] {
-        use finql::postgres::PostgresDB;
+        use qualinvest_core::database::Database;
 
         /// Returns the database connection if the logged-in user has been granted access
         /// rights to the given account, otherwise an error.
@@ -47,12 +47,11 @@ cfg_if! {
         /// Filters belong to an account and are only available to the users the account has
         /// been assigned to. This applies to administrators as well: being an admin gives no
         /// access to the filters of accounts the admin has no access right for.
-        async fn db_for_account(account_id: i32) -> Result<PostgresDB, ServerFnError> {
-            use crate::auth::PostgresBackend;
+        async fn db_for_account(account_id: i32) -> Result<Database, ServerFnError> {
+            use crate::auth::DatabaseBackend;
             use axum_login::AuthSession;
-            use qualinvest_core::user::UserHandler;
 
-            let auth: AuthSession<PostgresBackend> = expect_context();
+            let auth: AuthSession<DatabaseBackend> = expect_context();
             let user = auth
                 .user()
                 .await
@@ -85,11 +84,10 @@ cfg_if! {
 /// accessed. In contrast to `get_accounts` this does not include all accounts for admins.
 #[server(GetFilterAccounts, "/api")]
 pub async fn get_filter_accounts() -> Result<Vec<AccountOption>, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
-    use qualinvest_core::user::UserHandler;
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -116,7 +114,6 @@ pub async fn get_filter_accounts() -> Result<Vec<AccountOption>, ServerFnError> 
 #[server(GetFilters, "/api")]
 pub async fn get_filters(account_id: i32) -> Result<Vec<FilterView>, ServerFnError> {
     use log::debug;
-    use qualinvest_core::filter::FilterHandler;
 
     debug!("get_filters called for account {account_id}");
 
@@ -139,7 +136,7 @@ pub async fn get_filters(account_id: i32) -> Result<Vec<FilterView>, ServerFnErr
 #[server(InsertFilter, "/api")]
 pub async fn insert_filter(filter: FilterView) -> Result<(), ServerFnError> {
     use log::debug;
-    use qualinvest_core::filter::{Filter, FilterHandler};
+    use qualinvest_core::filter::Filter;
 
     debug!("insert_filter called: {filter:?}");
 
@@ -170,7 +167,7 @@ pub async fn insert_filter(filter: FilterView) -> Result<(), ServerFnError> {
 #[server(UpdateFilter, "/api")]
 pub async fn update_filter(filter: FilterView) -> Result<(), ServerFnError> {
     use log::debug;
-    use qualinvest_core::filter::{Filter, FilterHandler};
+    use qualinvest_core::filter::Filter;
 
     debug!("update_filter called: {filter:?}");
 
@@ -188,7 +185,6 @@ pub async fn update_filter(filter: FilterView) -> Result<(), ServerFnError> {
 #[server(DeleteFilter, "/api")]
 pub async fn delete_filter(name: String, account_id: i32) -> Result<(), ServerFnError> {
     use log::debug;
-    use qualinvest_core::filter::FilterHandler;
 
     debug!("delete_filter called for '{name}' of account {account_id}");
 
@@ -232,7 +228,7 @@ pub async fn get_filtered_transactions(
         .date(Some(inception), None)
         .map_err(|e| ServerFnError::new(format!("Invalid end date: {}", e)))?;
 
-    let result = categorize_transactions(&account_ids, start, end, &db)
+    let result = categorize_transactions(&account_ids, start, end, &*db)
         .await
         .map_err(|e| ServerFnError::new(e.to_string()))?;
 

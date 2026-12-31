@@ -6,9 +6,8 @@ use finql::period_date::PeriodDate;
 use finql::portfolio::{
     PortfolioPosition, PositionError, PositionTotals, calculate_position_for_period,
 };
-use finql::postgres::PostgresDB;
 
-use crate::accounts::AccountHandler;
+use crate::database::DatabaseHandler;
 
 // Calculate position for a given period for transactions in a set of accounts
 pub async fn calculate_position_for_period_for_accounts(
@@ -16,7 +15,7 @@ pub async fn calculate_position_for_period_for_accounts(
     account_ids: &[i32],
     start: PeriodDate,
     end: PeriodDate,
-    db: Arc<PostgresDB>,
+    db: Arc<dyn DatabaseHandler>,
 ) -> Result<(PortfolioPosition, PositionTotals), PositionError> {
     let end = end.date(None, None)?;
     let transactions = db.get_transactions_before_time(account_ids, end).await?;

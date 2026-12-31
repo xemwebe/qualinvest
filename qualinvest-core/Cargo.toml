@@ -23,6 +23,7 @@ sanitize-filename = "0.6"
 unic-ucd = "0.9"
 htmlescape = "0.3"
 thiserror.workspace = true
+bcrypt = "0.19"
 data-encoding = "2.3"
 plotters = "0.3"
 chrono = "0.4"

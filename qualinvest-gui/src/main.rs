@@ -4,7 +4,6 @@ cfg_if! {
     if #[cfg(feature = "ssr")] {
 
         use finql::{
-            postgres::PostgresDB,
             datatypes::ObjectHandler,
             market::Market,
             market_quotes::MarketDataSource,
@@ -12,11 +11,11 @@ cfg_if! {
         use leptos::prelude::LeptosOptions;
         use qualinvest_gui::{
             app::*,
-            auth::PostgresBackend,
+            auth::DatabaseBackend,
             error_template::{AppError, ErrorTemplate},
             global_settings::GlobalSettings,
         };
-        use qualinvest_core::Config;
+        use qualinvest_core::{Config, DbType, database::Database};
         use axum_login::{AuthSession};
 
         use anyhow::Result;
@@ -39,9 +38,9 @@ cfg_if! {
         use tower::ServiceExt;
         use tower_http::services::ServeDir;
         use axum_login::AuthManagerLayerBuilder;
-        use tower_sessions::{SessionManagerLayer, cookie::{Key, SameSite}, Expiry, ExpiredDeletion};
+        use tower_sessions::{SessionManagerLayer, cookie::{Key, SameSite}, Expiry, ExpiredDeletion, SessionStore};
+        use tower_sessions_sqlx_store::{PostgresStore, SqliteStore};
         use tokio::{signal, task::AbortHandle};
-        use tower_sessions_sqlx_store::PostgresStore;
         use time::Duration;
 
         pub async fn file_and_error_handler(
@@ -86,7 +85,7 @@ cfg_if! {
 
         async fn leptos_routes_handler(
             State(app_state): State<AppState>,
-            auth_session: AuthSession<PostgresBackend>,
+            auth_session: AuthSession<DatabaseBackend>,
             req: Request<AxumBody>,
         ) -> AxumResponse {
             let handler = leptos_axum::render_app_to_stream_with_context(
@@ -100,7 +99,7 @@ cfg_if! {
 
         #[derive(Clone, FromRef)]
         pub struct AppState {
-            pub db: PostgresDB,
+            pub db: Database,
             pub market: Market,
             pub leptos_options: LeptosOptions,
             pub global_settings: GlobalSettings,
@@ -115,7 +114,7 @@ cfg_if! {
 
         async fn server_fn_handler(
             State(app_state): State<AppState>,
-            auth_session: AuthSession<PostgresBackend>,
+            auth_session: AuthSession<DatabaseBackend>,
             path: Path<String>,
             _headers: HeaderMap,
             _raw_query: RawQuery,
@@ -135,10 +134,9 @@ cfg_if! {
             .await
         }
 
-        async fn create_market(db: &PostgresDB, inception_date: time::Date) -> Result<Market> {
-            let db = std::sync::Arc::new(db.clone());
+        async fn create_market(db: &Database, inception_date: time::Date) -> Result<Market> {
             let end_date = time::Date::from_calendar_date(inception_date.year() + 100, inception_date.month(), inception_date.day())?;
-            let market = Market::new_with_date_range(db, inception_date, end_date).await?;
+            let market = Market::new_with_date_range(db.handler(), inception_date, end_date).await?;
             let yahoo = MarketDataSource::Yahoo;
             market.add_provider(
                 yahoo.to_string(),
@@ -148,6 +146,61 @@ cfg_if! {
             Ok(market)
         }
 
+        /// Build the application router and serve it until shutdown
+        async fn run_server<S>(
+            session_store: S,
+            backend: DatabaseBackend,
+            app_state: AppState,
+            socket: SocketAddr,
+            deletion_task: AbortHandle,
+        ) -> Result<()>
+        where
+            S: SessionStore + Clone + Send + Sync + 'static,
+        {
+            // Session layer
+            //
+            // This uses `tower-sessions` to establish a layer that will provide the
+            // session as a request service.
+            //
+            // Generate a cryptographic key for session management
+            // Note: Currently generates a random key on each startup. This means sessions
+            // will be invalidated when the server restarts, which is acceptable for
+            // development but may need to be loaded from config for production persistence.
+            let key = Key::generate();
+            // Set up session management with secure cookie settings
+            let session_layer = SessionManagerLayer::new(session_store)
+                .with_secure(true)  // Only send cookies over HTTPS
+                .with_http_only(true)  // Prevent JavaScript access to cookies
+                .with_same_site(SameSite::Strict)  // CSRF protection
+                .with_expiry(Expiry::OnInactivity(Duration::days(1)))
+                .with_signed(key);
+
+            // Auth service
+            //
+            // This combines the session layer with our backend to establish the auth
+            // service which will provide the auth session as a request extension
+            let auth_layer = AuthManagerLayerBuilder::new(backend, session_layer).build();
+
+            let routes = generate_route_list(|| view! { <App/> });
+            // build our application with a route
+            let app = Router::new()
+                .nest_service("/public", ServeDir::new("public"))
+                .route("/api/{*fn_name}", post(server_fn_handler))
+                .leptos_routes_with_handler(routes, get(leptos_routes_handler))
+                .fallback(file_and_error_handler)
+                .layer(auth_layer)
+                .with_state(app_state);
+
+            // run our app with hyper
+            // `axum::Server` is a re-export of `hyper::Server`
+            info!("listening on http://{}", &socket);
+            let listener = tokio::net::TcpListener::bind(&socket).await.unwrap();
+            axum::serve(listener, app.into_make_service())
+                .with_graceful_shutdown(shutdown_signal(deletion_task))
+                .await
+                .unwrap();
+            Ok(())
+        }
         #[tokio::main]
         async fn main() -> Result<()> {
             pretty_env_logger::init();
@@ -162,8 +215,8 @@ cfg_if! {
                 confy::load("qualinvest", None)?
             };
 
-            debug!("connect to database with url '{}'", config.db.url);
-            let db = PostgresDB::new(&config.db.url)
+            debug!("connect to database with url '{}' (backend: {:?})", config.db.url, config.db.db_type());
+            let db = Database::new(&config.db)
                 .await
                 .expect("failed to open database");
             let mut leptos_options = get_configuration(None)
@@ -197,61 +250,59 @@ cfg_if! {
 
             // Session layer
             //
-            // This uses `tower-sessions`to establish a layer that will provide the
-            // session as a request service
-            let session_store = PostgresStore::new(db.pool.clone());
-            session_store.migrate().await?;
-
-            let deletion_task = tokio::task::spawn(
-                session_store.clone().continuously_delete_expired(tokio::time::Duration::from_secs(600)),
-            );
-
-            // Generate a cryptographic key for session management
-            // Note: Currently generates a random key on each startup. This means sessions
-            // will be invalidated when the server restarts, which is acceptable for
-            // development but may need to be loaded from config for production persistence.
-            let key = Key::generate();
-            // Set up session management with secure cookie settings
-            let session_layer = SessionManagerLayer::new(session_store)
-                .with_secure(true)  // Only send cookies over HTTPS
-                .with_http_only(true)  // Prevent JavaScript access to cookies
-                .with_same_site(SameSite::Strict)  // CSRF protection
-                .with_expiry(Expiry::OnInactivity(Duration::days(1)))
-                .with_signed(key);
-
-            // Auth service
-            //
-            // This combines the session layer with our backend to establish the auth
-            // service which will provide the auth session as a request extension
-            let backend = PostgresBackend::new(db.pool.clone());
-            let auth_layer = AuthManagerLayerBuilder::new(backend, session_layer).build();
-
-            let app_state = AppState {
-                db,
-                market,
-                leptos_options,
-                global_settings,
-            };
-
-            let routes = generate_route_list(|| view! { <App/> });
-            // build our application with a route
-            let app = Router::new()
-                .nest_service("/public", ServeDir::new("public"))
-                .route("/api/{*fn_name}", post(server_fn_handler))
-                .leptos_routes_with_handler(routes, get(leptos_routes_handler))
-                .fallback(file_and_error_handler)
-                .layer(auth_layer)
-                .with_state(app_state);
-
-            // run our app with hyper
-            // `axum::Server` is a re-export of `hyper::Server`
-            info!("listening on http://{}", &socket);
-            let listener = tokio::net::TcpListener::bind(&socket).await.unwrap();
-            axum::serve(listener, app.into_make_service())
-                .with_graceful_shutdown(shutdown_signal(deletion_task.abort_handle()))
-                .await
-                .unwrap();
-            Ok(())
+            // This uses `tower-sessions` to establish a layer that will provide the
+            // session as a request service. The session store must match the
+            // database backend selected in the configuration.
+            match db.db_type() {
+                DbType::Postgres => {
+                    let session_store = PostgresStore::new(db.pg_pool().expect("postgres pool"));
+                    session_store.migrate().await?;
+                    let deletion_task = tokio::task::spawn(
+                        session_store
+                            .clone()
+                            .continuously_delete_expired(tokio::time::Duration::from_secs(600)),
+                    );
+                    let backend = DatabaseBackend::new(&db);
+                    let app_state = AppState {
+                        db,
+                        market,
+                        leptos_options,
+                        global_settings,
+                    };
+                    run_server(
+                        session_store,
+                        backend,
+                        app_state,
+                        socket,
+                        deletion_task.abort_handle(),
+                    )
+                    .await
+                }
+                DbType::Sqlite => {
+                    let session_store = SqliteStore::new(db.sqlite_pool().expect("sqlite pool"));
+                    session_store.migrate().await?;
+                    let deletion_task = tokio::task::spawn(
+                        session_store
+                            .clone()
+                            .continuously_delete_expired(tokio::time::Duration::from_secs(600)),
+                    );
+                    let backend = DatabaseBackend::new(&db);
+                    let app_state = AppState {
+                        db,
+                        market,
+                        leptos_options,
+                        global_settings,
+                    };
+                    run_server(
+                        session_store,
+                        backend,
+                        app_state,
+                        socket,
+                        deletion_task.abort_handle(),
+                    )
+                    .await
+                }
+            }
         }
 
         async fn shutdown_signal(deletion_task_abort_handle: AbortHandle) {

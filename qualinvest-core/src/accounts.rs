@@ -225,11 +225,11 @@ impl AccountHandler for PostgresDB {
         )
         .execute(&self.pool)
         .await?;
-        sqlx::query!(
-            "CREATE TABLE pdf_files (
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS pdf_files (
                 id int4 NOT NULL,
                 pdf bytea NOT NULL,
-                FOREIGN KEY (id) REFERENCES documents(id))"
+                FOREIGN KEY (id) REFERENCES documents(id))",
         )
         .execute(&self.pool)
         .await?;

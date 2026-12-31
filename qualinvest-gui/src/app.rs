@@ -113,12 +113,12 @@ fn HomePage() -> impl IntoView {
 
 #[server(LoginUser, "/api")]
 pub async fn login_user(username: String, password: String) -> Result<(), ServerFnError> {
-    use crate::auth::{Credentials, PostgresBackend};
+    use crate::auth::{Credentials, DatabaseBackend};
     use axum_login::AuthSession;
     use log::debug;
 
     debug!("Logging in user");
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let credentials = Credentials { username, password };
 
     match auth.authenticate(credentials).await {
@@ -144,19 +144,19 @@ pub async fn login_user(username: String, password: String) -> Result<(), Server
 
 #[server(LogoutUser, "/api")]
 pub async fn logout_user() -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     debug!("logging out user");
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let _ = auth.logout().await;
     Ok(())
 }
 
 #[server(GetUser, "/api")]
 pub async fn get_user() -> Result<Option<User>, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     debug!("got user: {:?}", auth.user().await);
     Ok(auth.user().await.clone())
 }

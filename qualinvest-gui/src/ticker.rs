@@ -20,10 +20,9 @@ pub struct TickerView {
 
 cfg_if! {
     if #[cfg(feature = "ssr")] {
-        use finql::postgres::PostgresDB;
-        use finql::datatypes::QuoteHandler;
+        use qualinvest_core::database::Database;
 
-        pub async fn get_tickers_ssr(asset_id: i32, db: PostgresDB) -> Vec<TickerView> {
+        pub async fn get_tickers_ssr(asset_id: i32, db: Database) -> Vec<TickerView> {
             if let Ok(tickers) = db.get_all_ticker_for_asset(asset_id).await {
                 tickers.into_iter().map(|t| TickerView {
                     id: t.id.unwrap_or(0),
@@ -43,13 +42,13 @@ cfg_if! {
 
 #[server(Tickers, "/api")]
 pub async fn get_tickers(filter: TickerFilter) -> Result<RwSignal<Vec<TickerView>>, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
 
     debug!("get tickers called with filter {filter:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let _user = auth
         .user()
         .await
@@ -65,14 +64,14 @@ pub async fn get_tickers(filter: TickerFilter) -> Result<RwSignal<Vec<TickerView
 
 #[server(InsertTicker, "/api")]
 pub async fn insert_ticker(ticker: TickerView) -> Result<i32, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
-    use finql::datatypes::{CurrencyISOCode, QuoteHandler, Ticker};
+    use finql::datatypes::{CurrencyISOCode, Ticker};
     use log::debug;
 
     debug!("insert ticker called with ticker {ticker:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -106,14 +105,14 @@ pub async fn insert_ticker(ticker: TickerView) -> Result<i32, ServerFnError> {
 
 #[server(UpdateTicker, "/api")]
 pub async fn update_ticker(ticker: TickerView) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
-    use finql::datatypes::{CurrencyISOCode, QuoteHandler, Ticker};
+    use finql::datatypes::{CurrencyISOCode, Ticker};
     use log::debug;
 
     debug!("update ticker called with ticker {ticker:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -147,14 +146,13 @@ pub async fn update_ticker(ticker: TickerView) -> Result<(), ServerFnError> {
 
 #[server(DeleteTicker, "/api")]
 pub async fn delete_ticker(ticker_id: i32) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
-    use finql::datatypes::QuoteHandler;
     use log::debug;
 
     debug!("delete ticker called with id {ticker_id}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await

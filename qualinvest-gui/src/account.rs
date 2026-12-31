@@ -22,13 +22,9 @@ impl AccountOption {
 
 cfg_if! {
     if #[cfg(feature = "ssr")] {
-        use finql::postgres::PostgresDB;
-        use qualinvest_core::{
-            accounts::AccountHandler,
-            user::UserHandler,
-        };
+        use qualinvest_core::database::Database;
 
-        pub async fn get_accounts_for_user_ssr(user_id: i32, is_admin: bool, db: PostgresDB) -> Vec<AccountOption> {
+        pub async fn get_accounts_for_user_ssr(user_id: i32, is_admin: bool, db: Database) -> Vec<AccountOption> {
             if is_admin {
                 // Admin gets all accounts with user names
                 let accounts = db.get_all_accounts().await;
@@ -64,16 +60,8 @@ cfg_if! {
             }
         }
 
-        async fn get_account_owner_name(db: &PostgresDB, account_id: i32) -> Option<String> {
-            // Query account_rights to find the user
-            let result = sqlx::query!(
-                "SELECT u.name FROM users u, account_rights ar WHERE ar.account_id = $1 AND ar.user_id = u.id LIMIT 1",
-                account_id
-            )
-            .fetch_optional(&db.pool)
-            .await;
-
-            result.ok().flatten().map(|row| row.name)
+        async fn get_account_owner_name(db: &Database, account_id: i32) -> Option<String> {
+            db.get_account_owner_name(account_id).await.ok().flatten()
         }
     }
 }
@@ -89,13 +77,13 @@ pub struct AccountView {
 
 #[server(GetAccounts, "/api")]
 pub async fn get_accounts() -> Result<Vec<AccountOption>, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
 
     debug!("get accounts called");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -107,15 +95,13 @@ pub async fn get_accounts() -> Result<Vec<AccountOption>, ServerFnError> {
 
 #[server(GetUserAccounts, "/api")]
 pub async fn get_user_accounts() -> Result<(bool, Vec<AccountView>), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
-    use qualinvest_core::accounts::AccountHandler;
-    use qualinvest_core::user::UserHandler;
 
     debug!("get_user_accounts called");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -160,15 +146,14 @@ pub async fn get_user_accounts() -> Result<(bool, Vec<AccountView>), ServerFnErr
 
 #[server(InsertAccount, "/api")]
 pub async fn insert_account(account: AccountView) -> Result<i32, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
-    use qualinvest_core::accounts::{Account, AccountHandler};
-    use qualinvest_core::user::UserHandler;
+    use qualinvest_core::accounts::Account;
 
     debug!("insert_account called: {:?}", account);
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -213,15 +198,14 @@ pub async fn insert_account(account: AccountView) -> Result<i32, ServerFnError> 
 
 #[server(UpdateAccount, "/api")]
 pub async fn update_account(account: AccountView) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
-    use qualinvest_core::accounts::{Account, AccountHandler};
-    use qualinvest_core::user::UserHandler;
+    use qualinvest_core::accounts::Account;
 
     debug!("update_account called: {:?}", account);
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -287,15 +271,13 @@ pub async fn update_account(account: AccountView) -> Result<(), ServerFnError> {
 
 #[server(DeleteAccount, "/api")]
 pub async fn delete_account(account_id: i32) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
-    use qualinvest_core::accounts::AccountHandler;
-    use qualinvest_core::user::UserHandler;
 
     debug!("delete_account called for id={}", account_id);
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await

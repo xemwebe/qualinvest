@@ -58,6 +58,10 @@ pub trait UserHandler: AccountHandler {
     /// Get list of users IDs with access rights to given account
     async fn get_user_ids_for_account(&self, account_id: i32) -> Result<Vec<i32>, DataError>;
 
+    /// Get the name of a user with access rights to the account given by
+    /// account_id, if such a user exists
+    async fn get_account_owner_name(&self, account_id: i32) -> Result<Option<String>, DataError>;
+
     /// Get list of account ids a user given by user_id has access to
     async fn get_user_accounts(&self, user_id: i32) -> Result<Vec<Account>, DataError>;
 

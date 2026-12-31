@@ -20,15 +20,14 @@ pub struct QuoteView {
 
 cfg_if! {
     if #[cfg(feature = "ssr")] {
-        use finql::postgres::PostgresDB;
-        use finql::datatypes::QuoteHandler;
+        use qualinvest_core::database::Database;
         use finql::time_series::{TimeSeries, TimeValue};
         use qualinvest_core::plot::make_plot;
         use time::{OffsetDateTime, UtcOffset};
         use crate::global_settings::GlobalSettings;
         use crate::error::Error;
 
-        pub async fn get_quotes_ssr(ticker_id: i32, db: PostgresDB) -> Vec<QuoteView> {
+        pub async fn get_quotes_ssr(ticker_id: i32, db: Database) -> Vec<QuoteView> {
             if let Ok(quotes) = db.get_all_quotes_for_ticker(ticker_id).await {
                 quotes.into_iter().map(|q| QuoteView {
                     id: q.id.unwrap_or(0),
@@ -42,7 +41,7 @@ cfg_if! {
             }
         }
 
-        pub async fn get_quotes_graph_ssr(ticker_id: i32, db: PostgresDB) -> Result<String, Error> {
+        pub async fn get_quotes_graph_ssr(ticker_id: i32, db: Database) -> Result<String, Error> {
             let quotes = db.get_all_quotes_for_ticker(ticker_id).await.map_err(|e| Error::DatabaseRequestFailed(e.to_string()))?;
 
             if quotes.is_empty() {
@@ -74,7 +73,7 @@ cfg_if! {
                 .ok_or(Error::MissingGlobalSettings)
         }
 
-        async fn get_period_times(tr: &TimeRange, db: &PostgresDB, ticker_id: i32) -> Result<(OffsetDateTime, OffsetDateTime), Error> {
+        async fn get_period_times(tr: &TimeRange, db: &Database, ticker_id: i32) -> Result<(OffsetDateTime, OffsetDateTime), Error> {
             let (start, end) = tr.to_period_dates();
             let inception = get_inception_date()?.date();
             let today = OffsetDateTime::now_utc().date();
@@ -94,13 +93,13 @@ cfg_if! {
 
 #[server(Quotes, "/api")]
 pub async fn get_quotes(filter: QuoteFilter) -> Result<RwSignal<Vec<QuoteView>>, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
 
     debug!("get quotes called with filter {filter:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let _user = auth
         .user()
         .await
@@ -117,13 +116,13 @@ pub async fn get_quotes(filter: QuoteFilter) -> Result<RwSignal<Vec<QuoteView>>,
 
 #[server(QuotesGraph, "/api")]
 pub async fn get_quotes_graph(filter: QuoteFilter) -> Result<String, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
 
     debug!("get quotes graph called with filter {filter:?}");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let _user = auth
         .user()
         .await
@@ -142,7 +141,7 @@ pub async fn get_quotes_graph(filter: QuoteFilter) -> Result<String, ServerFnErr
 
 #[server(UpdateQuotes, "/api")]
 pub async fn update_quotes(ticker_id: i32, time_range: TimeRange) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::{debug, trace};
     use std::sync::Arc;
@@ -152,7 +151,7 @@ pub async fn update_quotes(ticker_id: i32, time_range: TimeRange) -> Result<(), 
         ticker_id, time_range
     );
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -178,7 +177,7 @@ pub async fn update_quotes(ticker_id: i32, time_range: TimeRange) -> Result<(), 
 
 #[server(DeleteQuotes, "/api")]
 pub async fn delete_quotes(ticker_id: i32, time_range: TimeRange) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::{debug, trace};
 
@@ -187,7 +186,7 @@ pub async fn delete_quotes(ticker_id: i32, time_range: TimeRange) -> Result<(), 
         ticker_id, time_range
     );
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await

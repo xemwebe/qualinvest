@@ -15,6 +15,7 @@ use finql::{
 };
 
 pub mod accounts;
+pub mod database;
 pub mod filter;
 pub mod filtered_transactions;
 pub mod parser;
@@ -23,6 +24,9 @@ pub mod plot;
 pub mod position;
 pub mod postgres_user;
 pub mod sanitization;
+pub mod sqlite_accounts;
+pub mod sqlite_filter;
+pub mod sqlite_user;
 pub mod user;
 
 /// Configuration parameters
@@ -39,6 +43,38 @@ pub struct Config {
 #[derive(Debug, Deserialize, Default, Serialize)]
 pub struct DbParams {
     pub url: String,
+    /// Optional explicit selection of the database backend, e.g. "sqlite" or
+    /// "postgres". If not set, the backend is derived from the url scheme.
+    pub backend: Option<String>,
+}
+
+/// Supported database backends
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbType {
+    Postgres,
+    Sqlite,
+}
+
+impl DbParams {
+    /// Determine the database backend to use. An explicit `backend` setting
+    /// takes precedence; otherwise the backend is derived from the url scheme
+    /// (`postgres://` or `postgresql://` means PostgreSQL, `sqlite://` or a
+    /// plain file path means SQLite).
+    pub fn db_type(&self) -> DbType {
+        if let Some(backend) = &self.backend {
+            return match backend.to_lowercase().as_str() {
+                "sqlite" | "sqlite3" => DbType::Sqlite,
+                _ => DbType::Postgres,
+            };
+        }
+        if self.url.starts_with("postgres") {
+            DbType::Postgres
+        } else if self.url.starts_with("sqlite") || !self.url.contains("://") {
+            DbType::Sqlite
+        } else {
+            DbType::Postgres
+        }
+    }
 }
 
 /// Parameters for PDF file parsing

@@ -40,8 +40,9 @@ thiserror.workspace = true
 web-sys = { version = "0.3", features = ["File", "FileList", "HtmlInputElement", "Window", "Element", "DomRect", "HtmlElement", "HtmlCollection"] }
 axum-login = { git = "https://github.com/maxcountryman/axum-login.git", optional = true }
 tower-sessions = { version = "0.15", features = ["memory-store", "signed"], optional = true }
-tower-sessions-sqlx-store = { git = "https://github.com/maxcountryman/tower-sessions-stores.git", features = ["postgres"], optional = true }
+tower-sessions-sqlx-store = { git = "https://github.com/maxcountryman/tower-sessions-stores.git", features = ["postgres", "sqlite"], optional = true }
 uuid = { version = "1.0", features = ["v4"], optional = true }
+bcrypt = { version = "0.19", optional = true }
 argon2 = { version = "0.6", optional = true }
 async-trait = { version = "0.1", optional = true }
 rand = { version = "0.10", optional = true }
@@ -63,6 +64,7 @@ ssr = [
     "dep:finql",
     "dep:qualinvest-core",
     "dep:uuid",
+    "dep:bcrypt",
     "dep:argon2",
     "dep:async-trait",
     "dep:rand",

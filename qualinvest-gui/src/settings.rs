@@ -12,14 +12,13 @@ pub struct UserView {
 
 #[server(GetAllUsers, "/api")]
 pub async fn get_all_users() -> Result<Vec<UserView>, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
-    use qualinvest_core::user::UserHandler;
 
     debug!("get_all_users called");
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let user = auth
         .user()
         .await
@@ -46,14 +45,14 @@ pub async fn get_all_users() -> Result<Vec<UserView>, ServerFnError> {
 
 #[server(InsertUser, "/api")]
 pub async fn insert_user(user: UserView) -> Result<i32, ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
-    use qualinvest_core::user::{User, UserHandler};
+    use qualinvest_core::user::User;
 
     debug!("insert_user called for name={}", user.name);
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let current_user = auth
         .user()
         .await
@@ -86,14 +85,14 @@ pub async fn insert_user(user: UserView) -> Result<i32, ServerFnError> {
 
 #[server(UpdateUser, "/api")]
 pub async fn update_user(user: UserView) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
-    use qualinvest_core::user::{User, UserHandler};
+    use qualinvest_core::user::User;
 
     debug!("update_user called for id={}", user.id);
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let current_user = auth
         .user()
         .await
@@ -130,14 +129,13 @@ pub async fn update_user(user: UserView) -> Result<(), ServerFnError> {
 
 #[server(DeleteUser, "/api")]
 pub async fn delete_user(user_id: i32) -> Result<(), ServerFnError> {
-    use crate::auth::PostgresBackend;
+    use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
-    use qualinvest_core::user::UserHandler;
 
     debug!("delete_user called for id={}", user_id);
 
-    let auth: AuthSession<PostgresBackend> = expect_context();
+    let auth: AuthSession<DatabaseBackend> = expect_context();
     let current_user = auth
         .user()
         .await
