@@ -88,8 +88,14 @@ cfg_if! {
             auth_session: AuthSession<DatabaseBackend>,
             req: Request<AxumBody>,
         ) -> AxumResponse {
+            let db = app_state.db.clone();
+            let market = app_state.market.clone();
+            let global_settings = app_state.global_settings.clone();
             let handler = leptos_axum::render_app_to_stream_with_context(
                 move || {
+                    provide_context(db.clone());
+                    provide_context(market.clone());
+                    provide_context(global_settings.clone());
                     provide_context(auth_session.clone());
                 },
                 move || shell(app_state.leptos_options.clone()),

@@ -6,38 +6,45 @@ use leptos::task::spawn_local;
 
 #[component]
 pub fn AccountsTable() -> impl IntoView {
+    view! {
+        <Suspense fallback=|| view! { <p>"Loading accounts..."</p> }>
+            <Await future=get_user_accounts() let:accounts>
+                {match accounts {
+                    Ok((admin, accounts)) => view! {
+                        <EditableAccountsTable admin=*admin accounts=accounts.clone() />
+                    }.into_any(),
+                    Err(e) => view! {
+                        <p class="error">{format!("Failed to load accounts: {}", e)}</p>
+                    }.into_any(),
+                }}
+            </Await>
+        </Suspense>
+    }
+}
+
+#[component]
+fn EditableAccountsTable(admin: bool, accounts: Vec<AccountView>) -> impl IntoView {
+    let (table_data, set_table_data) = signal(accounts);
     let (editing_id, set_editing_id) = signal::<Option<i32>>(None);
     let (next_id, set_next_id) = signal(-1);
-    let (reload_trigger, set_reload_trigger) = signal(0);
-    // Errors of insert, update and delete calls; errors of loading are derived from the resource
+    // Errors of reload, insert, update and delete calls; load errors are handled by AccountsTable
     let (error_message, set_error_message) = signal::<Option<String>>(None);
+    let is_admin = move || admin;
 
-    let accounts_resource = Resource::new(
-        move || reload_trigger.get(),
-        move |_| async move { get_user_accounts().await },
-    );
-
-    let is_admin = move || {
-        accounts_resource
-            .get()
-            .and_then(|result| result.ok())
-            .map(|(admin, _)| admin)
-            .unwrap_or(false)
-    };
-
-    let load_error = move || {
-        accounts_resource
-            .get()
-            .and_then(|result| result.err())
-            .map(|e| format!("Failed to load accounts: {}", e))
-    };
-
-    let table_data = move || {
-        accounts_resource
-            .get()
-            .and_then(|result| result.ok())
-            .map(|(_, accounts)| accounts)
-            .unwrap_or_default()
+    // Reload the account list after insert, update or delete (client side only)
+    let reload_accounts = move || {
+        spawn_local(async move {
+            match get_user_accounts().await {
+                Ok((_, accounts)) => {
+                    set_error_message.set(None);
+                    set_table_data.set(accounts);
+                }
+                Err(e) => {
+                    log::error!("Failed to reload accounts: {}", e);
+                    set_error_message.set(Some(format!("Failed to load accounts: {}", e)));
+                }
+            }
+        })
     };
 
     let (pending_new_rows, set_pending_new_rows) = signal::<Vec<AccountView>>(Vec::new());
@@ -57,7 +64,7 @@ pub fn AccountsTable() -> impl IntoView {
     };
 
     let combined_data = move || {
-        let mut data = table_data();
+        let mut data = table_data.get();
         data.extend(pending_new_rows.get());
         data
     };
@@ -67,48 +74,41 @@ pub fn AccountsTable() -> impl IntoView {
             <img class="icon" width=25 src="plus.svg" on:click=add_new_row />
         </div>
         {move || {
-            load_error().map(|msg| view! {
-                <p class="error">{msg}</p>
-            })
-        }}
-        {move || {
             error_message.get().map(|msg| view! {
                 <p class="error">{msg}</p>
             })
         }}
-        <Suspense fallback=|| view! { <p>"Loading accounts..."</p> }>
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th class="header-cell">"Broker"</th>
-                        <th class="header-cell">"Account Name"</th>
-                        {move || is_admin().then(|| view! {
-                            <th class="header-cell">"User"</th>
-                        })}
-                        <th class="header-cell">"Actions"</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <For
-                        each=combined_data
-                        key=|row| row.id
-                        children=move |row| {
-                            view! {
-                                <EditableAccountRow
-                                    row=row
-                                    is_admin=is_admin
-                                    editing_id=editing_id
-                                    set_editing_id=set_editing_id
-                                    set_reload_trigger=set_reload_trigger
-                                    set_pending_new_rows=set_pending_new_rows
-                                    set_error_message=set_error_message
-                                />
-                            }
+        <table class="table">
+            <thead>
+                <tr>
+                    <th class="header-cell">"Broker"</th>
+                    <th class="header-cell">"Account Name"</th>
+                    {move || is_admin().then(|| view! {
+                        <th class="header-cell">"User"</th>
+                    })}
+                    <th class="header-cell">"Actions"</th>
+                </tr>
+            </thead>
+            <tbody>
+                <For
+                    each=combined_data
+                    key=|row| row.id
+                    children=move |row| {
+                        view! {
+                            <EditableAccountRow
+                                row=row
+                                is_admin=is_admin
+                                editing_id=editing_id
+                                set_editing_id=set_editing_id
+                                reload_accounts=reload_accounts
+                                set_pending_new_rows=set_pending_new_rows
+                                set_error_message=set_error_message
+                            />
                         }
-                    />
-                </tbody>
-            </table>
-        </Suspense>
+                    }
+                />
+            </tbody>
+        </table>
     }
 }
 
@@ -118,7 +118,7 @@ fn EditableAccountRow(
     is_admin: impl Fn() -> bool + Copy + Send + Sync + 'static,
     editing_id: ReadSignal<Option<i32>>,
     set_editing_id: WriteSignal<Option<i32>>,
-    set_reload_trigger: WriteSignal<i32>,
+    reload_accounts: impl Fn() + Copy + Send + Sync + 'static,
     set_pending_new_rows: WriteSignal<Vec<AccountView>>,
     set_error_message: WriteSignal<Option<String>>,
 ) -> impl IntoView {
@@ -160,7 +160,7 @@ fn EditableAccountRow(
                                                 Ok(_) => {
                                                     log::info!("Account deleted successfully");
                                                     set_error_message.set(None);
-                                                    set_reload_trigger.update(|v| *v += 1);
+                                                    reload_accounts();
                                                 }
                                                 Err(e) => {
                                                     log::error!("Failed to delete account: {}", e);
@@ -233,7 +233,7 @@ fn EditableAccountRow(
                                         Ok(_) => {
                                             log::info!("Account updated successfully");
                                             set_error_message.set(None);
-                                            set_reload_trigger.update(|v| *v += 1);
+                                            reload_accounts();
                                         }
                                         Err(e) => {
                                             log::error!("Failed to update account: {}", e);
@@ -251,7 +251,7 @@ fn EditableAccountRow(
                                             set_pending_new_rows.update(|rows| {
                                                 rows.retain(|r| r.id != row_id);
                                             });
-                                            set_reload_trigger.update(|v| *v += 1);
+                                            reload_accounts();
                                         }
                                         Err(e) => {
                                             log::error!("Failed to insert account: {}", e);

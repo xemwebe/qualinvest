@@ -174,8 +174,8 @@ pub fn FiltersPage() -> impl IntoView {
 }
 
 /// The result of applying the filters to the cash transactions of the selected accounts:
-/// one table with the total amount per category (filter), one with the transactions that
-/// have not been categorized.
+/// one table with the total amount per category (filter) and currency, one with the
+/// transactions that have not been categorized.
 #[component]
 fn FilteredTransactionsTables(
     data: FilteredTransactionsView,
@@ -198,6 +198,7 @@ fn FilteredTransactionsTables(
                 <thead>
                     <tr>
                         <th class="header-cell">"Category"</th>
+                        <th class="header-cell">"Currency"</th>
                         <th class="header-cell">"Amount"</th>
                     </tr>
                 </thead>
@@ -205,6 +206,7 @@ fn FilteredTransactionsTables(
                     {data.categories.into_iter().map(|category| view! {
                         <tr>
                             <td class="cell">{category.name}</td>
+                            <td class="cell">{category.currency}</td>
                             <td class="cell">{format!("{:.2}", category.amount)}</td>
                         </tr>
                     }).collect_view()}

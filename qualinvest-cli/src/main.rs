@@ -227,6 +227,9 @@ async fn main() -> Result<()> {
     match cli.command {
         Command::CleanDb => {
             print!("Cleaning database...");
+            // Filters have to be removed before the accounts table is dropped,
+            // since filters refer to accounts
+            db.clean_filters().await.unwrap();
             db.clean_accounts().await.unwrap();
             db.clean().await.unwrap();
             db.init_accounts().await.unwrap();

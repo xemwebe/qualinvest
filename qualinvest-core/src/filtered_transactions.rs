@@ -16,7 +16,9 @@ pub enum FilterError {
 
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct FilteredTransactions {
-    pub categories: HashMap<String, f64>,
+    /// Sum of the amounts of all transactions categorized by a filter,
+    /// per category and currency (ISO code, e.g. "EUR")
+    pub categories: HashMap<String, HashMap<String, f64>>,
     pub uncategorized: HashMap<i32, Vec<Transaction>>,
 }
 
@@ -28,7 +30,7 @@ pub async fn categorize_transactions(
     db: &(dyn FilterHandler + Sync),
 ) -> Result<FilteredTransactions, FilterError> {
     let mut uncategorized = HashMap::new();
-    let mut categories = HashMap::new();
+    let mut categories: HashMap<String, HashMap<String, f64>> = HashMap::new();
     for account_id in account_ids {
         let transactions = db
             .get_all_transactions_with_account_in_range_of_type(*account_id, start, end, "c")
@@ -39,8 +41,12 @@ pub async fn categorize_transactions(
             for tr in &transactions {
                 if let Some(note) = &tr.note {
                     if re.is_match(note.as_bytes()) {
-                        *categories.entry(filter.name.clone()).or_default() +=
-                            tr.cash_flow.amount.amount;
+                        let currency = tr.cash_flow.amount.currency.iso_code.to_string();
+                        *categories
+                            .entry(filter.name.clone())
+                            .or_default()
+                            .entry(currency)
+                            .or_default() += tr.cash_flow.amount.amount;
                         categorized_transactions.insert(tr.id.unwrap_or_default());
                     }
                 }

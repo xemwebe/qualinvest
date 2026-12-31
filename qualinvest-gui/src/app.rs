@@ -368,7 +368,7 @@ fn Assets() -> impl IntoView {
                            {match assets {
                                Ok(assets) => view! {
                                    <AssetsTable
-                                       assets=assets.get()
+                                       assets=assets.clone()
                                        selected_asset_info=selected_asset_info
                                        set_selected_asset_info=set_selected_asset_info
                                        set_selected_ticker_info=set_selected_ticker_info

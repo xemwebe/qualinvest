@@ -22,11 +22,9 @@ pub mod parser;
 pub mod performance;
 pub mod plot;
 pub mod position;
-pub mod postgres_user;
+pub mod postgres;
 pub mod sanitization;
-pub mod sqlite_accounts;
-pub mod sqlite_filter;
-pub mod sqlite_user;
+pub mod sqlite;
 pub mod user;
 
 /// Configuration parameters

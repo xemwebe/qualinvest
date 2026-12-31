@@ -4,29 +4,44 @@ use leptos::task::spawn_local;
 
 #[component]
 pub fn UsersTable() -> impl IntoView {
+    view! {
+        <Suspense fallback=|| view! { <p>"Loading users..."</p> }>
+            <Await future=get_all_users() let:users>
+                {match users {
+                    Ok(users) => view! {
+                        <EditableUsersTable users=users.clone() />
+                    }.into_any(),
+                    Err(e) => view! {
+                        <p class="error">{format!("Failed to load users: {}", e)}</p>
+                    }.into_any(),
+                }}
+            </Await>
+        </Suspense>
+    }
+}
+
+#[component]
+fn EditableUsersTable(users: Vec<UserView>) -> impl IntoView {
+    let (table_data, set_table_data) = signal(users);
     let (editing_id, set_editing_id) = signal::<Option<i32>>(None);
     let (next_id, set_next_id) = signal(-1);
-    let (reload_trigger, set_reload_trigger) = signal(0);
-    // Errors of insert, update and delete calls; errors of loading are derived from the resource
+    // Errors of reload, insert, update and delete calls; load errors are handled by UsersTable
     let (error_message, set_error_message) = signal::<Option<String>>(None);
 
-    let users_resource = Resource::new(
-        move || reload_trigger.get(),
-        move |_| async move { get_all_users().await },
-    );
-
-    let load_error = move || {
-        users_resource
-            .get()
-            .and_then(|result| result.err())
-            .map(|e| format!("Failed to load users: {}", e))
-    };
-
-    let table_data = move || {
-        users_resource
-            .get()
-            .and_then(|result| result.ok())
-            .unwrap_or_default()
+    // Reload the user list after insert, update or delete (client side only)
+    let reload_users = move || {
+        spawn_local(async move {
+            match get_all_users().await {
+                Ok(users) => {
+                    set_error_message.set(None);
+                    set_table_data.set(users);
+                }
+                Err(e) => {
+                    log::error!("Failed to reload users: {}", e);
+                    set_error_message.set(Some(format!("Failed to load users: {}", e)));
+                }
+            }
+        })
     };
 
     let (pending_new_rows, set_pending_new_rows) = signal::<Vec<UserView>>(Vec::new());
@@ -47,7 +62,7 @@ pub fn UsersTable() -> impl IntoView {
     };
 
     let combined_data = move || {
-        let mut data = table_data();
+        let mut data = table_data.get();
         data.extend(pending_new_rows.get());
         data
     };
@@ -57,46 +72,39 @@ pub fn UsersTable() -> impl IntoView {
             <img class="icon" width=25 src="plus.svg" on:click=add_new_row />
         </div>
         {move || {
-            load_error().map(|msg| view! {
-                <p class="error">{msg}</p>
-            })
-        }}
-        {move || {
             error_message.get().map(|msg| view! {
                 <p class="error">{msg}</p>
             })
         }}
-        <Suspense fallback=|| view! { <p>"Loading users..."</p> }>
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th class="header-cell">"Name"</th>
-                        <th class="header-cell">"Display"</th>
-                        <th class="header-cell">"Admin"</th>
-                        <th class="header-cell">"Password"</th>
-                        <th class="header-cell">"Actions"</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <For
-                        each=combined_data
-                        key=|row| row.id
-                        children=move |row| {
-                            view! {
-                                <EditableUserRow
-                                    row=row
-                                    editing_id=editing_id
-                                    set_editing_id=set_editing_id
-                                    set_reload_trigger=set_reload_trigger
-                                    set_pending_new_rows=set_pending_new_rows
-                                    set_error_message=set_error_message
-                                />
-                            }
+        <table class="table">
+            <thead>
+                <tr>
+                    <th class="header-cell">"Name"</th>
+                    <th class="header-cell">"Display"</th>
+                    <th class="header-cell">"Admin"</th>
+                    <th class="header-cell">"Password"</th>
+                    <th class="header-cell">"Actions"</th>
+                </tr>
+            </thead>
+            <tbody>
+                <For
+                    each=combined_data
+                    key=|row| row.id
+                    children=move |row| {
+                        view! {
+                            <EditableUserRow
+                                row=row
+                                editing_id=editing_id
+                                set_editing_id=set_editing_id
+                                reload_users=reload_users
+                                set_pending_new_rows=set_pending_new_rows
+                                set_error_message=set_error_message
+                            />
                         }
-                    />
-                </tbody>
-            </table>
-        </Suspense>
+                    }
+                />
+            </tbody>
+        </table>
     }
 }
 
@@ -105,7 +113,7 @@ fn EditableUserRow(
     row: UserView,
     editing_id: ReadSignal<Option<i32>>,
     set_editing_id: WriteSignal<Option<i32>>,
-    set_reload_trigger: WriteSignal<i32>,
+    reload_users: impl Fn() + Copy + Send + Sync + 'static,
     set_pending_new_rows: WriteSignal<Vec<UserView>>,
     set_error_message: WriteSignal<Option<String>>,
 ) -> impl IntoView {
@@ -147,7 +155,7 @@ fn EditableUserRow(
                                                 Ok(_) => {
                                                     log::info!("User deleted successfully");
                                                     set_error_message.set(None);
-                                                    set_reload_trigger.update(|v| *v += 1);
+                                                    reload_users();
                                                 }
                                                 Err(e) => {
                                                     log::error!("Failed to delete user: {}", e);
@@ -225,7 +233,7 @@ fn EditableUserRow(
                                         Ok(_) => {
                                             log::info!("User updated successfully");
                                             set_error_message.set(None);
-                                            set_reload_trigger.update(|v| *v += 1);
+                                            reload_users();
                                         }
                                         Err(e) => {
                                             log::error!("Failed to update user: {}", e);
@@ -243,7 +251,7 @@ fn EditableUserRow(
                                             set_pending_new_rows.update(|rows| {
                                                 rows.retain(|r| r.id != row_id);
                                             });
-                                            set_reload_trigger.update(|v| *v += 1);
+                                            reload_users();
                                         }
                                         Err(e) => {
                                             log::error!("Failed to insert user: {}", e);

@@ -39,7 +39,7 @@ cfg_if! {
 }
 
 #[server(Assets, "/api")]
-pub async fn get_assets() -> Result<RwSignal<Vec<AssetView>>, ServerFnError> {
+pub async fn get_assets() -> Result<Vec<AssetView>, ServerFnError> {
     use crate::auth::DatabaseBackend;
     use axum_login::AuthSession;
     use log::debug;
@@ -58,7 +58,7 @@ pub async fn get_assets() -> Result<RwSignal<Vec<AssetView>>, ServerFnError> {
     // is controlled separately. Authorization is enforced at transaction/account level.
 
     let db = crate::db::get_db()?;
-    Ok(RwSignal::new(get_assets_ssr(db).await))
+    Ok(get_assets_ssr(db).await)
 }
 
 #[server(InsertAsset, "/api")]

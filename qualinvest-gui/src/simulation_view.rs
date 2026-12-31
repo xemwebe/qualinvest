@@ -1,6 +1,6 @@
-use crate::assets::{get_assets, AssetView};
-use crate::simulation::{run_strategies, DividendParam, StrategyParams};
-use crate::ticker::{get_tickers, TickerFilter, TickerView};
+use crate::assets::{AssetView, get_assets};
+use crate::simulation::{DividendParam, StrategyParams, run_strategies};
+use crate::ticker::{TickerFilter, TickerView, get_tickers};
 use crate::time_range::{TimeRange, TimeRangeSelector};
 use leptos::prelude::*;
 use std::sync::Arc;
@@ -134,7 +134,7 @@ pub fn SimulationPage() -> impl IntoView {
                     {
                         let assets: Vec<AssetView> = assets_result
                             .as_ref()
-                            .map(|s| s.get())
+                            .map(|assets| assets.clone())
                             .unwrap_or_default();
 
                         view! {

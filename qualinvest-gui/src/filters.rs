@@ -12,10 +12,12 @@ pub struct FilterView {
     pub search_string: String,
 }
 
-/// Sum of the cash amounts of all transactions matched by the filter with this name
+/// Sum of the cash amounts of all transactions matched by the filter with this
+/// name, for one currency (mixed currency transactions are reported per currency)
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CategoryView {
     pub name: String,
+    pub currency: String,
     pub amount: f64,
 }
 
@@ -235,9 +237,17 @@ pub async fn get_filtered_transactions(
     let mut categories: Vec<CategoryView> = result
         .categories
         .into_iter()
-        .map(|(name, amount)| CategoryView { name, amount })
+        .flat_map(|(name, amounts)| {
+            amounts
+                .into_iter()
+                .map(move |(currency, amount)| CategoryView {
+                    name: name.clone(),
+                    currency,
+                    amount,
+                })
+        })
         .collect();
-    categories.sort_by(|a, b| a.name.cmp(&b.name));
+    categories.sort_by(|a, b| a.name.cmp(&b.name).then(a.currency.cmp(&b.currency)));
 
     let mut uncategorized: Vec<UncategorizedTransactionView> = result
         .uncategorized

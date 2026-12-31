@@ -43,20 +43,6 @@ pub trait DatabaseHandler:
     async fn clean(&self) -> Result<(), sqlx::Error>;
 }
 
-#[async_trait]
-impl DatabaseHandler for PostgresDB {
-    async fn clean(&self) -> Result<(), sqlx::Error> {
-        PostgresDB::clean(self).await
-    }
-}
-
-#[async_trait]
-impl DatabaseHandler for SqliteDB {
-    async fn clean(&self) -> Result<(), sqlx::Error> {
-        SqliteDB::clean(self).await
-    }
-}
-
 /// Handle to the database, providing backend agnostic access
 ///
 /// All database handler traits are available through the wrapped trait
