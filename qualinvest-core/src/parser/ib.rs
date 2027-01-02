@@ -45,6 +45,57 @@ impl ParsedDocument for KontoauszugData {
         market: &Market,
     ) -> Result<Vec<Transaction>> {
         let mut transactions = Vec::new();
+        for transfer in &self.transfers {
+            let position = transfer.menge;
+            let symbol = transfer.symbol.clone();
+
+            let (isin, asset_name) = self
+                .finanzinstrumente
+                .get_isin_and_name_by_symbol(&symbol)?;
+            let asset = Asset::Stock(Stock {
+                id: None,
+                name: asset_name.clone(),
+                isin: Some(isin),
+                wkn: None,
+                note: None,
+            });
+            trace!("Try to find asset {asset:?}");
+            let asset_id = db
+                .get_asset_id(&asset)
+                .await
+                .ok_or_else(|| ParseError::AssetNotFound(asset_name))?;
+            debug!("Asset id is {asset_id:?}");
+            let direction = if transfer.richtung == "In" {
+                "from"
+            } else {
+                "to"
+            };
+            let note = format!(
+                "transfer {direction} {}, IB symbol {symbol}",
+                transfer.transfer_konto
+            );
+
+            // Get currency
+            let currency = market.get_currency_from_str(&transfer.waehrung).await?;
+
+            // Date conversion
+            let timestamp = ::ib::date::convert_date(&transfer.datum)?;
+            let date = time::UtcDateTime::from_unix_timestamp(timestamp)?.date();
+
+            transactions.push(Transaction {
+                id: None,
+                transaction_type: TransactionType::Asset { asset_id, position },
+                cash_flow: CashFlow {
+                    amount: CashAmount {
+                        amount: 0.0,
+                        currency,
+                    },
+                    date,
+                },
+                note: Some(note),
+            });
+        }
+
         for transaction in &self.transaktionen {
             let position = transaction.menge;
             let symbol = transaction.symbol.clone();

@@ -30,3 +30,6 @@ chrono = "0.4"
 pdf_oxide = { path = "../../pdfparser/pdf_oxide" }
 ib = { path = "../ib" }
 log.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1.3", features = ["rt", "macros"] }

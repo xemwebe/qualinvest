@@ -42,8 +42,9 @@ pub trait AccountHandler: TransactionHandler {
     /// Update an existing accounts name and/or broker
     async fn update_account(&self, account: &Account) -> Result<(), DataError>;
 
-    /// Remove account from database
-    /// Fails if it does not exist or is referenced by other tables.
+    /// Remove account from database, including all its transactions (with
+    /// related documents), all filters and all user access rights of that
+    /// account
     async fn delete_account(&self, account_id: i32) -> Result<(), DataError>;
 
     /// Get account id for given account
@@ -64,6 +65,12 @@ pub trait AccountHandler: TransactionHandler {
 
     /// Remove transaction from all accounts
     async fn remove_transaction_from_accounts(&self, transaction: i32) -> Result<(), DataError>;
+
+    /// Remove references to the given transaction stored in the
+    /// `related_trans` column of other transactions, by setting them to NULL.
+    /// This is required before deleting a transaction, since `related_trans`
+    /// refers to the transactions table.
+    async fn remove_references_to_transaction(&self, transaction_id: i32) -> Result<(), DataError>;
 
     /// Get id of account a transaction belongs to
     async fn get_transactions_account_id(&self, transaction_id: i32) -> Result<i32, DataError>;
@@ -142,7 +149,9 @@ pub trait AccountHandler: TransactionHandler {
 
     /// Remove all transactions that belong to the given account, including
     /// the related entries in the `account_transactions` and `documents`
-    /// tables. Returns the number of removed transactions.
+    /// tables. References to these transactions stored in the `related_trans`
+    /// column of other transactions are set to NULL. Returns the number of
+    /// removed transactions.
     ///
     /// The default implementation reuses the per-transaction handler methods,
     /// such that no backend specific code is needed.
@@ -153,6 +162,7 @@ pub trait AccountHandler: TransactionHandler {
             let id = transaction.get_id()?;
             self.delete_doc(id).await?;
             self.remove_transaction_from_accounts(id).await?;
+            self.remove_references_to_transaction(id).await?;
             self.delete_transaction(id).await?;
         }
         Ok(count)

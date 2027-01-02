@@ -9,6 +9,8 @@ use finql::{
 };
 
 use crate::accounts::{Account, AccountHandler, TransactionView};
+use crate::filter::FilterHandler;
+use crate::user::UserHandler;
 #[async_trait]
 impl AccountHandler for PostgresDB {
     /// Clean database by dropping all tables and than run init
@@ -121,9 +123,13 @@ impl AccountHandler for PostgresDB {
         Ok(())
     }
 
-    /// Remove account from database
-    /// Fails if account is referenced by other tables.
+    /// Remove account from database, including all its transactions (with
+    /// related documents), all filters and all user access rights of that
+    /// account
     async fn delete_account(&self, account_id: i32) -> Result<(), DataError> {
+        self.delete_transactions_of_account(account_id).await?;
+        self.delete_filters_of_account(account_id).await?;
+        self.remove_all_account_rights(account_id).await?;
         sqlx::query!("DELETE FROM accounts WHERE id=($1)", account_id)
             .execute(&self.pool)
             .await?;
@@ -195,6 +201,18 @@ impl AccountHandler for PostgresDB {
         )
         .execute(&self.pool)
         .await?;
+        Ok(())
+    }
+
+    /// Remove references to the given transaction stored in the
+    /// `related_trans` column of other transactions
+    async fn remove_references_to_transaction(&self, transaction_id: i32) -> Result<(), DataError> {
+        // Runtime query instead of a macro, such that no new offline query
+        // cache entry is needed
+        sqlx::query("UPDATE transactions SET related_trans = NULL WHERE related_trans = $1")
+            .bind(transaction_id)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 

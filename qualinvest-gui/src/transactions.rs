@@ -428,6 +428,14 @@ pub async fn delete_transaction(transaction_id: i32, user_id: i32) -> Result<(),
             e
         ))
     })?;
+    db.remove_references_to_transaction(transaction_id)
+        .await
+        .map_err(|e| {
+            ServerFnError::new(format!(
+                "Failed to remove references to transaction with id {transaction_id}: {}",
+                e
+            ))
+        })?;
     db.delete_transaction(transaction_id).await.map_err(|e| {
         ServerFnError::new(format!(
             "Failed to delete transaction with id {transaction_id}: {}",
