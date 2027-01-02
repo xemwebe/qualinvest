@@ -100,6 +100,14 @@ impl Database {
         self.db.clone()
     }
 
+    /// Remove all transactions belonging to the given account, including the
+    /// related entries in the `account_transactions`, `documents` and
+    /// `filters` tables. Returns the number of removed transactions.
+    pub async fn delete_account_transactions(&self, account_id: i32) -> Result<u64, DataError> {
+        let count = self.delete_transactions_of_account(account_id).await?;
+        Ok(count)
+    }
+
     /// The underlying PostgreSQL connection pool, if the backend is PostgreSQL
     pub fn pg_pool(&self) -> Option<sqlx::PgPool> {
         match &self.pool {

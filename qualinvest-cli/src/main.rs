@@ -45,6 +45,8 @@ struct Cli {
 enum Command {
     /// Clear all data in database
     CleanDb,
+    /// Remove all transactions of a given account
+    RemoveTransactions(RemoveTransactions),
     Position(Position),
     Update(Update),
     Insert(Insert),
@@ -61,6 +63,14 @@ struct Hash {
     /// Input file of which to calculate hash from
     #[arg(required = true, index = 1)]
     input: PathBuf,
+}
+
+/// Remove all transactions of an account
+#[derive(Args)]
+struct RemoveTransactions {
+    /// Account id of the account from which all transactions shall be removed
+    #[arg(short, long)]
+    account: i32,
 }
 
 /// Calculate the position per asset
@@ -234,6 +244,11 @@ async fn main() -> Result<()> {
             db.clean().await.unwrap();
             db.init_accounts().await.unwrap();
             println!("done");
+        }
+        Command::RemoveTransactions(args) => {
+            print!("Removing all transactions of account {}...", args.account);
+            let count = db.delete_account_transactions(args.account).await.unwrap();
+            println!("done ({} transactions)", count);
         }
         Command::Position(args) => {
             let currency = Currency::from_str("EUR").unwrap();

@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use time::Date;
 
-use finql::datatypes::{DataError, Transaction, TransactionHandler};
+use finql::datatypes::{DataError, DataItem, Transaction, TransactionHandler};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Account {
@@ -139,6 +139,24 @@ pub trait AccountHandler: TransactionHandler {
         old_account_id: i32,
         new_account_id: i32,
     ) -> Result<(), DataError>;
+
+    /// Remove all transactions that belong to the given account, including
+    /// the related entries in the `account_transactions` and `documents`
+    /// tables. Returns the number of removed transactions.
+    ///
+    /// The default implementation reuses the per-transaction handler methods,
+    /// such that no backend specific code is needed.
+    async fn delete_transactions_of_account(&self, account_id: i32) -> Result<u64, DataError> {
+        let transactions = self.get_all_transactions_with_account(account_id).await?;
+        let count = transactions.len() as u64;
+        for transaction in transactions {
+            let id = transaction.get_id()?;
+            self.delete_doc(id).await?;
+            self.remove_transaction_from_accounts(id).await?;
+            self.delete_transaction(id).await?;
+        }
+        Ok(count)
+    }
 
     /// Check if we have already parsed a given document by look-up its hash
     /// If successful, return the transaction ids and the path of the document

@@ -1,7 +1,7 @@
 use ib::read::KontoauszugData;
 use std::sync::Arc;
 
-use log::debug;
+use log::{debug, trace};
 
 use crate::parser::{ParseError, ParsedDocument, read_account_info::Bank, store_parsed_pdf};
 use async_trait::async_trait;
@@ -50,7 +50,7 @@ impl ParsedDocument for KontoauszugData {
             let symbol = transaction.symbol.clone();
 
             // Determine asse_id
-            let (asset_name, isin) = self
+            let (isin, asset_name) = self
                 .finanzinstrumente
                 .get_isin_and_name_by_symbol(&symbol)?;
             let asset = Asset::Stock(Stock {
@@ -60,6 +60,7 @@ impl ParsedDocument for KontoauszugData {
                 wkn: None,
                 note: None,
             });
+            trace!("Try to find asset {asset:?}");
             let asset_id = db
                 .get_asset_id(&asset)
                 .await
@@ -82,7 +83,7 @@ impl ParsedDocument for KontoauszugData {
                     amount: CashAmount { amount, currency },
                     date,
                 },
-                note: Some(format!("IB symvol {symbol}")),
+                note: Some(format!("IB symbol {symbol}")),
             });
 
             let fee = transaction.prov_gebuehr;

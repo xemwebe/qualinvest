@@ -34,4 +34,16 @@ pub trait FilterHandler: AccountHandler {
 
     /// Get list of filters for a given account Id
     async fn get_filters_by_account(&self, account_id: i32) -> Result<Vec<Filter>, DataError>;
+
+    /// Remove all filters that are defined for the given account
+    ///
+    /// The default implementation reuses [`FilterHandler::get_filters_by_account`]
+    /// and [`FilterHandler::delete_filter`], such that no backend specific code
+    /// is needed.
+    async fn delete_filters_of_account(&self, account_id: i32) -> Result<(), DataError> {
+        for filter in self.get_filters_by_account(account_id).await? {
+            self.delete_filter(&filter.name, filter.account_id).await?;
+        }
+        Ok(())
+    }
 }
